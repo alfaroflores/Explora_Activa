@@ -1,1 +1,0 @@
-# Explora_Activa
