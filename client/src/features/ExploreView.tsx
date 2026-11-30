@@ -4,6 +4,21 @@ import MissionCards from "./MissionCards";
 import { missionPosition, missions, type Mission } from "./missions";
 import type { RoutePoint } from "./geometry";
 
+const PROXIMITY_METERS = 120;
+
+function distanceMeters(a: RoutePoint, b: RoutePoint): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const lat1 = toRad(a.lat);
+  const lat2 = toRad(b.lat);
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
 export default function ExploreView({
   center,
   locationLoading,
@@ -24,7 +39,7 @@ export default function ExploreView({
   const pins: MapPin[] = center
     ? missions.map((mission, index) => ({
         id: mission.id,
-        title: mission.title,
+        title: `Zona de encuentro: ${mission.title}`,
         position: missionPosition(center, index),
         kind: "mission",
       }))
@@ -34,24 +49,19 @@ export default function ExploreView({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="ea-kicker">Exploración por ubicación</span>
+          <span className="ea-kicker">Zonas de encuentro</span>
           <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c] sm:text-4xl">
-            ¿Qué reto te queda cerca?
+            ¿Qué zona de encuentro tienes cerca?
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Encuentra una zona, elige un movimiento y avanza a tu ritmo. Los puntos que ves son ejemplos para la beta, no estaciones instaladas.
+            Acércate a una zona de encuentro para habilitar su reto con cámara. Si estás lejos, deberás acercarte antes de iniciar.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="ea-button ea-button-soft" onClick={onScanEvent}>
             <QrCode size={17} /> Escanear evento
           </button>
-          <button
-            type="button"
-            className="ea-button ea-button-primary"
-            onClick={onLocate}
-            disabled={locationLoading}
-          >
+          <button type="button" className="ea-button ea-button-primary" onClick={onLocate} disabled={locationLoading}>
             <LocateFixed size={17} />
             {locationLoading ? "Buscando…" : center ? "Actualizar ubicación" : "Usar mi ubicación"}
           </button>
@@ -68,17 +78,15 @@ export default function ExploreView({
       <section className="ea-card p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="ea-stat-icon">
-              <MapPinned size={18} />
-            </span>
+            <span className="ea-stat-icon"><MapPinned size={18} /></span>
             <div>
               <h2 className="font-extrabold text-[#194b3c]">
-                {center ? "Misiones alrededor de ti" : "Zona de demostración"}
+                {center ? "Zonas de encuentro alrededor de ti" : "Zona de encuentro de muestra"}
               </h2>
               <p className="text-xs text-[#839087]">
                 {center
-                  ? `Coordenadas actuales: ${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`
-                  : "Sin coordenadas personales: activa GPS para buscar cerca."}
+                  ? `Radio permitido: ${PROXIMITY_METERS} m · Tu posición: ${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`
+                  : "Activa el GPS para comprobar si estás cerca o lejos de cada zona de encuentro."}
               </p>
             </div>
           </div>
@@ -92,53 +100,61 @@ export default function ExploreView({
           <MapCanvas
             center={center}
             pins={pins}
-            demoLabel="Parque conceptual · no es una ubicación real"
+            demoLabel="Zona de encuentro conceptual"
             className="map-live min-h-[260px] w-full"
           />
         </div>
 
-        {center && (
-          <div className="mt-3 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3">
-            <p className="mb-2.5 text-xs font-bold text-[#194b3c]">
-              Puntos generados cerca de tu ubicación (toca uno para iniciar):
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {missions.slice(0, 4).map((mission, index) => {
-                const pos = missionPosition(center, index);
-                const done = completedTitles.has(mission.title);
-                return (
-                  <button
-                    key={mission.id}
-                    type="button"
-                    onClick={() => onStartMission(mission)}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-[#dce8d2] bg-white px-3 py-2 text-left transition hover:border-[#21866b]"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-extrabold text-[#194b3c]">
-                        {index + 1}. {mission.title}
-                      </div>
-                      <div className="text-[11px] text-[#75847b]">
-                        {pos.lat.toFixed(4)}, {pos.lng.toFixed(4)} {done ? "· Completada hoy" : ""}
-                      </div>
+        <div className="mt-3 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3">
+          <p className="mb-2.5 text-xs font-bold text-[#194b3c]">
+            Zonas de encuentro disponibles:
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {missions.map((mission, index) => {
+              const targetPos = center ? missionPosition(center, index) : null;
+              const dist = center && targetPos ? Math.round(distanceMeters(center, targetPos)) : null;
+              const isNear = dist !== null ? dist <= PROXIMITY_METERS : false;
+              const done = completedTitles.has(mission.title);
+
+              return (
+                <div
+                  key={mission.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-[#dce8d2] bg-white px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-extrabold text-[#194b3c]">
+                      Zona de encuentro #{index + 1} · {mission.title}
                     </div>
-                    <span className="ea-button ea-button-primary shrink-0 !px-2.5 !py-1.5 text-xs">
-                      <Play size={13} /> Ir
-                    </span>
+                    <div className="text-[11px] text-[#75847b]">
+                      {dist === null
+                        ? "Activa GPS para ver distancia"
+                        : isNear
+                        ? `Cerca (${dist} m) · Listo para iniciar`
+                        : `Lejos (${dist} m · acércate a ≤ ${PROXIMITY_METERS} m)`}
+                      {done ? " · Completada hoy" : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!isNear}
+                    onClick={() => onStartMission(mission)}
+                    className={`ea-button shrink-0 !px-2.5 !py-1.5 text-xs ${
+                      isNear ? "ea-button-primary" : "ea-button-soft cursor-not-allowed opacity-50"
+                    }`}
+                  >
+                    <Play size={13} /> {isNear ? "Iniciar" : "Lejos"}
                   </button>
-                );
-              })}
-            </div>
-            <p className="mt-2.5 text-xs text-[#829087]">
-              Los marcadores son misiones de muestra creadas alrededor de tu ubicación, no lugares verificados. El GPS se solicitó desde tu navegador.
-            </p>
+                </div>
+              );
+            })}
           </div>
-        )}
+        </div>
       </section>
 
       <section>
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
-            <span className="ea-kicker">Actividades para probar</span>
+            <span className="ea-kicker">Actividades con cámara</span>
             <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
               Misiones de movimiento
             </h2>
@@ -156,7 +172,7 @@ export default function ExploreView({
       </section>
 
       <div className="rounded-2xl border border-[#dce8d2] bg-[#f0f5e9] px-4 py-3 text-xs leading-5 text-[#5f7466]">
-        Muévete en una zona pública, segura y conocida. No mires la pantalla al desplazarte; detente para usar la cámara o escanear códigos.
+        Muévete en una zona pública, segura y conocida. Detente para usar la cámara o escanear códigos QR.
       </div>
     </div>
   );
