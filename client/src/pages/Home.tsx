@@ -65,6 +65,8 @@ interface ActiveEventSession {
   mission: Mission;
 }
 
+export const COVER_IMAGE_URL = `${import.meta.env.BASE_URL}exploraactiva-cover.webp`;
+
 const CameraCoach = lazy(() => import("../features/CameraCoach"));
 const navItems = [
   { id: "explorar" as const, label: "Explorar", icon: Compass },
@@ -246,11 +248,7 @@ function AuthPortalModal({
                 Aún no hay cuentas guardadas. Cambia a <strong>Crear cuenta</strong> para registrar tu perfil.
               </div>
             )}
-            <button
-              type="submit"
-              disabled={accounts.length === 0}
-              className="ea-button ea-button-primary w-full disabled:opacity-50"
-            >
+            <button type="submit" disabled={accounts.length === 0} className="ea-button ea-button-primary w-full disabled:opacity-50">
               Entrar a mi cuenta
             </button>
           </form>
@@ -347,7 +345,7 @@ function EventDirectModal({
         <header className="flex items-start justify-between gap-3">
           <div>
             <span className="ea-kicker">
-              Evento reconocido · {session.kind === "baile" ? "Solo Baile" : "Solo Flexiones"}
+              Evento desbloqueado por QR · {session.kind === "baile" ? "Baile" : "10 Flexiones"}
             </span>
             <h2 id="event-direct-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
               {session.title}
@@ -419,7 +417,7 @@ function LoadingScreen({ label }: { label: string }) {
   );
 }
 
-const badgeDetails: Record<string, { title: string; message: string; symbol: string }> = {
+const badgeDetails: Record<string, { title: string; message: string; symbol: string; isEventBadge?: boolean }> = {
   "primer-paso": {
     title: "Primer paso",
     message: "¡Tu aventura ya comenzó! Sigue explorando y moviéndote.",
@@ -441,9 +439,16 @@ const badgeDetails: Record<string, { title: string; message: string; symbol: str
     symbol: "🏃",
   },
   "evento-10-flexiones-camara": {
-    title: "Desafío del evento",
-    message: "¡Completaste 10 flexiones con cámara y ganaste la insignia especial!",
+    title: "Campeón/a de Flexiones QR",
+    message: "¡Completaste el evento especial de 10 flexiones con cámara! Insignia animada exclusiva.",
     symbol: "💪",
+    isEventBadge: true,
+  },
+  "evento-baile-zamba": {
+    title: "Estrella del Evento de Baile",
+    message: "¡Completaste el evento especial de baile! Insignia animada exclusiva.",
+    symbol: "💃",
+    isEventBadge: true,
   },
 };
 
@@ -452,6 +457,7 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
     title: badgeKey,
     message: "¡Nueva insignia desbloqueada!",
     symbol: "🏅",
+    isEventBadge: false,
   };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -480,26 +486,32 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
           <X size={19} />
         </button>
         <div className="ea-confetti" aria-hidden="true">
-          {Array.from({ length: 18 }, (_, index) => (
+          {Array.from({ length: 24 }, (_, index) => (
             <i
               key={index}
               style={
                 {
                   "--confetti-index": index,
-                  "--confetti-x": `${(index - 8.5) * 18}px`,
-                  "--confetti-y": `${-(25 + (index % 5) * 21)}px`,
-                  "--confetti-rotate": `${index * 47}deg`,
-                  "--confetti-delay": `${index * 18}ms`,
+                  "--confetti-x": `${(index - 11.5) * 16}px`,
+                  "--confetti-y": `${-(30 + (index % 5) * 22)}px`,
+                  "--confetti-rotate": `${index * 53}deg`,
+                  "--confetti-delay": `${index * 16}ms`,
                 } as React.CSSProperties
               }
             />
           ))}
         </div>
         <span className="ea-celebration-kicker">
-          <PartyPopper size={16} /> ¡Logro desbloqueado!
+          <PartyPopper size={16} />
+          {badge.isEventBadge ? "¡Insignia animada de evento!" : "¡Logro desbloqueado!"}
         </span>
-        <div className="ea-celebration-medal" aria-hidden="true">
-          <span>{badge.symbol}</span>
+        <div
+          className={`ea-celebration-medal ${
+            badge.isEventBadge ? "animate-bounce ring-4 ring-amber-300/80" : "animate-pulse"
+          }`}
+          aria-hidden="true"
+        >
+          <span className="inline-block animate-spin [animation-duration:6s]">{badge.symbol}</span>
         </div>
         <h2 id="badge-celebration-title" className="font-display text-3xl font-black text-[#194b3c]">
           {badge.title}
@@ -592,11 +604,14 @@ function Dashboard({
     title: string;
     durationSeconds: number;
     route: RoutePoint[];
+    eventBadgeKey?: string;
   }) => {
     if (demoMode) {
       const earnedBadges: string[] = [];
       if (activities.length === 0) earnedBadges.push("primer-paso");
-      if (payload.activityType === "mission" && payload.title.toLowerCase().includes("flexion")) {
+      if (payload.eventBadgeKey) {
+        earnedBadges.push(payload.eventBadgeKey);
+      } else if (payload.activityType === "mission" && payload.title.toLowerCase().includes("flexion")) {
         earnedBadges.push("evento-10-flexiones-camara");
       }
       const nextActivity = {
@@ -626,8 +641,9 @@ function Dashboard({
     }
     const result = await completeMutation.mutateAsync(payload);
     await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
-    if (result.earnedBadges.length) {
-      setCelebrationBadges(result.earnedBadges);
+    const allBadges = Array.from(new Set([...(result.earnedBadges ?? []), ...(payload.eventBadgeKey ? [payload.eventBadgeKey] : [])]));
+    if (allBadges.length) {
+      setCelebrationBadges(allBadges);
     } else {
       toast.success(`Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`);
     }
@@ -649,6 +665,7 @@ function Dashboard({
         title: mission.title,
         durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)),
         route: [],
+        eventBadgeKey: mission.specialEvent ? mission.badgeKey : undefined,
       });
       setCameraMission(null);
       setMusicMission(null);
@@ -665,18 +682,18 @@ function Dashboard({
         .trim()
         .toLowerCase();
 
-      setEventScannerOpen(false);
-
       if (eventCode === "baile-zamba") {
-        const danceMission = missions.find((m) => m.music) ?? missions[missions.length - 1];
+        const danceMission =
+          specialEventMissions.find((m) => m.eventCode === "baile-zamba") ?? missions[missions.length - 1];
+        setEventScannerOpen(false);
         setActiveEventSession({
           eventCode: "baile-zamba",
-          title: "Evento: Solo Baile",
-          subtitle: "QR exclusivo de baile. Pulsa Iniciar evento para comenzar o deja un comentario.",
+          title: "Evento: Baile y ritmo en vivo",
+          subtitle: "QR de evento validado. Pulsa Iniciar evento para comenzar o deja un comentario.",
           kind: "baile",
           mission: danceMission,
         });
-        toast.success("QR de baile reconocido.");
+        toast.success("QR de evento de baile validado.");
         return;
       }
 
@@ -684,20 +701,21 @@ function Dashboard({
         const pushupMission =
           specialEventMissions.find((m) => m.eventCode === "10-flexiones-camara" || m.id === "10-flexiones-camara") ??
           missions[0];
+        setEventScannerOpen(false);
         setActiveEventSession({
           eventCode: "10-flexiones-camara",
-          title: "Evento: Solo Flexiones",
-          subtitle: "QR exclusivo de flexiones. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
+          title: "Evento: 10 flexiones con cámara",
+          subtitle: "QR de evento validado. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
           kind: "flexiones",
           mission: pushupMission,
         });
-        toast.success("QR de flexiones reconocido.");
+        toast.success("QR de evento de flexiones validado.");
         return;
       }
 
-      toast.error("El QR no corresponde a un evento válido (usa baile-zamba o 10-flexiones-camara).");
+      toast.error("El código QR no es válido para ningún evento.");
     } catch {
-      toast.error("No se pudo leer la información del evento.");
+      toast.error("El código QR no es válido.");
     }
   };
 
