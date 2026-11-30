@@ -9,24 +9,12 @@ type PistaMusical = {
 
 const pistasMusicales: PistaMusical[] = [
   {
-    id: "2osdnFgcL1o",
-    enlace: "https://www.youtube.com/watch?v=2osdnFgcL1o",
+    id: "9Ek8Lz1wBj4",
+    enlace: "https://www.youtube.com/watch?v=9Ek8Lz1wBj4&list=RD9Ek8Lz1wBj4&start_radio=1",
   },
   {
-    id: "meV48Ypy0Xs",
-    enlace: "https://www.youtube.com/watch?v=meV48Ypy0Xs",
-  },
-  {
-    id: "8HpG0l9cLos",
-    enlace: "https://www.youtube.com/watch?v=8HpG0l9cLos",
-  },
-  {
-    id: "W7G_yhHIGkM",
-    enlace: "https://www.youtube.com/watch?v=W7G_yhHIGkM",
-  },
-  {
-    id: "DiItGE3eAyQ",
-    enlace: "https://www.youtube.com/watch?v=DiItGE3eAyQ",
+    id: "Td_RlqNzVBo",
+    enlace: "https://www.youtube.com/watch?v=Td_RlqNzVBo&list=RDTd_RlqNzVBo&start_radio=1",
   },
 ];
 
@@ -46,7 +34,7 @@ function extractYouTubeId(rawUrlOrId: string): string {
   return trimmed;
 }
 
-const LAST_TRACK_STORAGE_KEY = "explora_activa_last_music_track_v4";
+const LAST_TRACK_STORAGE_KEY = "explora_activa_last_music_track_v5";
 
 function pickRandomTrackIndex(excludeIndex?: number): number {
   if (pistasMusicales.length <= 1) return 0;
@@ -129,7 +117,7 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
           await videoRef.current.play();
         }
       } catch {
-        // Si no se activa cámara, no muestra error bloqueante
+        // Ignorar si no se habilita cámara
       }
     };
 
@@ -221,9 +209,7 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
         <div className="ea-youtube-frame">
           <iframe
             key={`${embedVideoId}-${trackIndex}`}
-            src={`https://www.youtube.com/embed/${embedVideoId}?autoplay=1&controls=1&rel=0&playsinline=1&origin=${encodeURIComponent(
-              window.location.origin
-            )}`}
+            src={`https://www.youtube.com/embed/${embedVideoId}?autoplay=1&controls=1&rel=0&playsinline=1`}
             title="Reproductor musical de YouTube"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerPolicy="strict-origin-when-cross-origin"
