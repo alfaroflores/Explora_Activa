@@ -15,6 +15,7 @@ export type Mission = {
   qr?: boolean;
   eventCode?: string;
   specialEvent?: boolean;
+  badgeKey?: string;
   offset: { lat: number; lng: number };
 };
 
@@ -63,7 +64,7 @@ export const missions: Mission[] = [
     title: "Baile libre con música",
     category: "Música y expresión",
     description:
-      "Muévete a tu manera durante 2 minutos. Al iniciar, la misión reproduce una pista musical aleatoria para tu sesión.",
+      "Muévete a tu manera durante 2 minutos. Al iniciar, la misión reproduce una pista bailable aleatoria para tu sesión.",
     duration: "2 min",
     points: 20,
     level: "Suave",
@@ -76,17 +77,34 @@ export const missions: Mission[] = [
 export const specialEventMissions: Mission[] = [
   {
     id: "evento-10-flexiones-camara",
-    title: "10 flexiones con cámara",
-    category: "Misión especial",
+    title: "Evento: 10 flexiones con cámara",
+    category: "Evento especial",
     description:
-      "Completa 10 flexiones controladas con cámara. Coloca el teléfono de lado y deja todo el cuerpo dentro del encuadre.",
+      "Evento desbloqueado por QR. Completa 10 flexiones controladas con cámara para ganar tu insignia animada de evento.",
     duration: "Hasta 5 min",
-    points: 40,
+    points: 50,
     level: "Intermedio",
     camera: "pushups",
     targetCount: 10,
     eventCode: "10-flexiones-camara",
     specialEvent: true,
+    badgeKey: "evento-10-flexiones-camara",
+    offset: { lat: 0, lng: 0 },
+  },
+  {
+    id: "evento-baile-zamba",
+    title: "Evento: Baile y ritmo en vivo",
+    category: "Evento especial",
+    description:
+      "Evento desbloqueado por QR. Baila durante 2 minutos con pistas aleatorias para ganar tu insignia animada de baile.",
+    duration: "2 min",
+    points: 50,
+    level: "Suave",
+    music: true,
+    targetSeconds: 120,
+    eventCode: "baile-zamba",
+    specialEvent: true,
+    badgeKey: "evento-baile-zamba",
     offset: { lat: 0, lng: 0 },
   },
 ];
