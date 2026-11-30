@@ -31,6 +31,39 @@ const navItems = [
   { id: "planes" as const, label: "Membresías", icon: Award },
 ];
 
+const DEMO_STORAGE_KEY = "explora_activa_demo_profile_v1";
+
+function createDefaultDemoProfile(displayName = "Explorador"): ExploraProfile {
+  return {
+    id: 1,
+    userId: 1,
+    displayName,
+    avatarKey: "explorer1",
+    points: 120,
+    streakDays: 1,
+    badges: ["primer-paso"],
+    onboardingComplete: true,
+  } as unknown as ExploraProfile;
+}
+
+function loadDemoProfile(): ExploraProfile | null {
+  try {
+    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as ExploraProfile;
+  } catch {
+    return null;
+  }
+}
+
+function saveDemoProfile(profile: ExploraProfile) {
+  try {
+    window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignorar errores de almacenamiento en modo privado
+  }
+}
+
 function LoadingScreen({ label }: { label: string }) {
   return <main className="ea-page grid min-h-screen place-items-center"><div className="text-center"><Loader2 className="mx-auto animate-spin text-[#21866b]" size={34}/><p className="mt-3 text-sm font-bold text-[#60746a]">{label}</p></div></main>;
 }
@@ -69,7 +102,7 @@ function QRDemo({ mission, onContinue, onClose }: { mission: Mission; onContinue
   return <div className="ea-modal-backdrop" role="presentation" onClick={onClose}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qr-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Código ilustrativo</span><h2 id="qr-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{mission.title}</h2></div><button className="ea-button ea-button-soft" onClick={onClose} type="button">Cerrar</button></div><div className="mx-auto my-5 grid aspect-square w-44 grid-cols-9 gap-1 rounded-xl border-8 border-white bg-white p-1 shadow" aria-label="Código QR de demostración no funcional">{cells.map((cell,index)=><span key={index} className={cell ? "rounded-[2px] bg-[#194b3c]" : "bg-white"}/>)}</div><div className="rounded-xl bg-[#fff5df] p-3 text-sm leading-5 text-[#795a33]">Este QR no se puede escanear ni activa una zona real. Úsalo para mostrar cómo se vería la función; puedes continuar con el reto de muestra.</div><button type="button" className="ea-button ea-button-primary mt-4 w-full" onClick={onContinue}><QrCode size={16}/> Continuar con el reto</button></section></div>;
 }
 
-function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: ExploraProfile; logout: () => Promise<void>; initialTab?: Tab }) {
+function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false, onDemoProfileChange }: { profile: ExploraProfile; logout: () => Promise<void>; initialTab?: Tab; demoMode?: boolean; onDemoProfileChange?: (next: ExploraProfile) => void }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [editProfile, setEditProfile] = useState(false);
   const [cameraMission, setCameraMission] = useState<Mission | null>(null);
@@ -83,17 +116,27 @@ function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: Expl
   const [missionStart, setMissionStart] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [celebrationBadges, setCelebrationBadges] = useState<string[]>([]);
+  const [demoActivities, setDemoActivities] = useState<any[]>([]);
   const tracker = useRouteTracker();
   const utils = trpc.useUtils();
-  const activitiesQuery = trpc.explora.activities.useQuery();
+  const activitiesQuery = trpc.explora.activities.useQuery(undefined, { enabled: !demoMode, retry: false });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
   const completeMutation = trpc.explora.completeActivity.useMutation();
-  const activities = activitiesQuery.data ?? [];
+  const activities = demoMode ? demoActivities : (activitiesQuery.data ?? []);
   const todayKey = getLocalDayKey();
   const completedTitles = useMemo(() => new Set(activities.filter((activity) => activity.activityType === "mission" && getLocalDayKey(new Date(activity.createdAt)) === todayKey).map((activity) => activity.title)), [activities, todayKey]);
   const selectedAvatar = avatarOptions.find(a=>a.id===profile.avatarKey) ?? avatarOptions[0];
+  const avatarSrc = selectedAvatar.src.startsWith("/") ? `${import.meta.env.BASE_URL}${selectedAvatar.src.slice(1)}` : selectedAvatar.src;
 
   const updateProfile = async (displayName: string, avatarKey: "explorer1" | "explorer2" | "explorer3") => {
+    if (demoMode) {
+      const updated = { ...profile, displayName, avatarKey };
+      saveDemoProfile(updated);
+      onDemoProfileChange?.(updated);
+      setEditProfile(false);
+      toast.success("Perfil actualizado.");
+      return;
+    }
     try {
       await saveProfileMutation.mutateAsync({ displayName, avatarKey });
       await utils.explora.profile.invalidate();
@@ -105,6 +148,32 @@ function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: Expl
   };
 
   const completeActivity = async (payload: { activityType: "mission" | "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) => {
+    if (demoMode) {
+      const earnedBadges: string[] = [];
+      if (demoActivities.length === 0) earnedBadges.push("primer-paso");
+      if (payload.activityType === "mission" && payload.title === "10 flexiones con cámara") earnedBadges.push("evento-10-flexiones-camara");
+      const nextActivity = {
+        id: Date.now(),
+        activityType: payload.activityType,
+        title: payload.title,
+        durationSeconds: payload.durationSeconds,
+        route: payload.route,
+        createdAt: new Date().toISOString(),
+      };
+      setDemoActivities((prev) => [nextActivity, ...prev]);
+      const currentBadges = Array.isArray((profile as any).badges) ? (profile as any).badges : [];
+      const mergedBadges = Array.from(new Set([...currentBadges, ...earnedBadges]));
+      const updatedProfile = {
+        ...profile,
+        points: Number((profile as any).points ?? 0) + 50,
+        badges: mergedBadges,
+      } as ExploraProfile;
+      saveDemoProfile(updatedProfile);
+      onDemoProfileChange?.(updatedProfile);
+      if (earnedBadges.length) setCelebrationBadges(earnedBadges);
+      else toast.success("Actividad guardada · +50 puntos.");
+      return;
+    }
     const result = await completeMutation.mutateAsync(payload);
     await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
     if (result.earnedBadges.length) {
@@ -171,7 +240,7 @@ function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: Expl
     if (tab === "explorar") return <ExploreView center={location} locationLoading={locationLoading} locationMessage={locationMessage} onLocate={locate} completedTitles={completedTitles} onStartMission={startMission} onScanEvent={()=>setEventScannerOpen(true)}/>;
     if (tab === "ruta") return <RouteView tracker={tracker} onSave={onSaveRun}/>;
     if (tab === "misiones") return <div className="space-y-4"><header><span className="ea-kicker">Retos a tu ritmo</span><h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">Catálogo de misiones</h1><p className="mt-2 text-sm text-[#75847b]">Las misiones se reinician cada día: puedes volver a completarlas mañana.</p></header><MissionCards missions={missions} completedTitles={completedTitles} onStart={startMission}/></div>;
-    if (tab === "historial") return activitiesQuery.isLoading ? <LoadingScreen label="Cargando historial…"/> : <HistoryView activities={activities}/>;
+    if (tab === "historial") return !demoMode && activitiesQuery.isLoading ? <LoadingScreen label="Cargando historial…"/> : <HistoryView activities={activities}/>;
     if (tab === "perfil") return <ProfileView profile={profile} activities={activities} onEdit={()=>setEditProfile(true)}/>;
     return <BusinessView/>;
   };
@@ -179,7 +248,7 @@ function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: Expl
   const changeTab = (next: Tab) => { setTab(next); setEditProfile(false); setMobileMenuOpen(false); };
   return <div className="ea-shell">
     <aside className="ea-sidebar"><div className="ea-brand"><span className="ea-brand-mark"><Footprints size={21}/></span><span className="ea-brand-name">ExploraActiva</span></div><nav className="ea-nav" aria-label="Navegación principal">{navItems.map(({id,label,icon:Icon})=><button key={id} type="button" className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} title={label}><Icon size={19}/><span className="ea-nav-label">{label}</span></button>)}</nav><div className="mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a] ea-sidebar-note"><Shield size={15} className="mb-1 text-[#21866b]"/>Beta experimental. Cuida tu privacidad y muévete en lugares seguros.</div></aside>
-    <main className="ea-main"><div className="ea-content"><header className="ea-topbar"><div className="flex items-center gap-3"><button className="ea-button ea-button-soft !p-2 sm:hidden" type="button" onClick={()=>setMobileMenuOpen(v=>!v)} aria-label="Abrir menú"><Menu size={19}/></button><div><div className="ea-kicker">{activeTab.label}</div><div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div></div></div><div className="flex items-center gap-2"><button type="button" onClick={()=>changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil"><img src={selectedAvatar.src} alt="" className="ea-avatar-mini"/></button><button type="button" className="ea-button ea-button-soft !px-3 !py-2 text-xs" onClick={()=>void logout()}><LogOut size={15}/><span className="hidden sm:inline">Salir</span></button></div></header>
+    <main className="ea-main"><div className="ea-content"><header className="ea-topbar"><div className="flex items-center gap-3"><button className="ea-button ea-button-soft !p-2 sm:hidden" type="button" onClick={()=>setMobileMenuOpen(v=>!v)} aria-label="Abrir menú"><Menu size={19}/></button><div><div className="ea-kicker">{activeTab.label}</div><div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div></div></div><div className="flex items-center gap-2"><button type="button" onClick={()=>changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil"><img src={avatarSrc} alt="" className="ea-avatar-mini"/></button><button type="button" className="ea-button ea-button-soft !px-3 !py-2 text-xs" onClick={()=>void logout()}><LogOut size={15}/><span className="hidden sm:inline">Salir</span></button></div></header>
       {mobileMenuOpen && <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">{navItems.map(({id,label,icon:Icon})=><button key={id} className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${tab===id?"ea-button-primary":"ea-button-soft"}`} onClick={()=>changeTab(id)}><Icon size={15}/>{label}</button>)}</div>}
       <div className="ea-view-enter">{renderView()}</div></div></main>
     <nav className="ea-pill-nav" aria-label="Navegación móvil">{navItems.slice(0,5).map(({id,label,icon:Icon})=><button key={id} className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} type="button"><Icon size={19}/><span>{label.replace("Mi ","")}</span></button>)}</nav>
@@ -194,10 +263,38 @@ function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: Expl
 
 export default function Home() {
   const { loading, user, logout } = useAuth();
-  const profileQuery = trpc.explora.profile.useQuery(undefined, { enabled: Boolean(user) });
+  const [demoProfile, setDemoProfile] = useState<ExploraProfile | null>(() => loadDemoProfile());
+  const profileQuery = trpc.explora.profile.useQuery(undefined, { enabled: Boolean(user) && !demoProfile, retry: false });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
-  const login = () => { try { startLogin(); } catch (error) { toast.error(error instanceof Error ? error.message : "No se pudo iniciar sesión."); } };
-  if (loading) return <LoadingScreen label="Preparando tu espacio de exploración…"/>;
+
+  const login = () => {
+    try {
+      startLogin();
+    } catch {
+      const initial = createDefaultDemoProfile("Explorador");
+      saveDemoProfile(initial);
+      setDemoProfile(initial);
+      toast.success("Modo exploración activo en GitHub Pages.");
+    }
+  };
+
+  const handleLogout = async () => {
+    if (demoProfile) {
+      try {
+        window.localStorage.removeItem(DEMO_STORAGE_KEY);
+      } catch {
+        // Ignorar errores de almacenamiento
+      }
+      setDemoProfile(null);
+      return;
+    }
+    await logout();
+  };
+
+  if (loading && !demoProfile) return <LoadingScreen label="Preparando tu espacio de exploración…"/>;
+  if (demoProfile) {
+    return <Dashboard profile={demoProfile} logout={handleLogout} demoMode onDemoProfileChange={setDemoProfile} />;
+  }
   if (!user) return <WelcomeView onLogin={login}/>;
   if (profileQuery.isLoading) return <LoadingScreen label="Cargando tu perfil…"/>;
   const profile = profileQuery.data;
