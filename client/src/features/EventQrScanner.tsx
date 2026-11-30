@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, CheckCircle2, KeyRound, QrCode, X } from "lucide-react";
+import { Camera, CheckCircle2, Dumbbell, KeyRound, Music, QrCode, X } from "lucide-react";
 
 type BarcodeResult = { rawValue?: string };
 type BarcodeDetectorLike = {
@@ -16,18 +16,15 @@ function getBarcodeDetector() {
   return (globalThis as typeof globalThis & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
 }
 
-const presetEventCodes = [
-  { code: "10-flexiones-camara", label: "Desafío 10 flexiones con cámara" },
-  { code: "baile-zamba", label: "Evento Baile de la Zamba" },
-];
-
 export default function EventQrScanner({ onDetected, onClose }: EventQrScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const frameRef = useRef<number | null>(null);
   const detectedRef = useRef(false);
   const [phase, setPhase] = useState<"idle" | "starting" | "scanning" | "error" | "success">("idle");
-  const [message, setMessage] = useState("La cámara se activa únicamente después de pulsar el botón o puedes usar un código de evento.");
+  const [message, setMessage] = useState(
+    "Escanea un QR o elige un código independiente para ir directo al evento de baile o al de flexiones."
+  );
   const [manualCode, setManualCode] = useState("");
 
   const stopStream = () => {
@@ -45,7 +42,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
     if (!cleaned || detectedRef.current) return;
     detectedRef.current = true;
     setPhase("success");
-    setMessage("Código reconocido. Preparando el evento…");
+    setMessage("Código reconocido. Dirigiendo al evento…");
     stopStream();
     onDetected(cleaned);
   };
@@ -54,12 +51,12 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
     const Detector = getBarcodeDetector();
     if (!Detector) {
       setPhase("error");
-      setMessage("Este navegador no admite el escaneo QR nativo con cámara. Selecciona o escribe el código del evento abajo.");
+      setMessage("Este navegador no admite el escaneo QR nativo. Usa los códigos de baile o flexiones de abajo.");
       return;
     }
     if (!window.isSecureContext && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
       setPhase("error");
-      setMessage("El escáner requiere HTTPS y permiso de cámara. Puedes ingresar el código del evento manualmente abajo.");
+      setMessage("El escáner con cámara requiere HTTPS. Usa los códigos de baile o flexiones de abajo.");
       return;
     }
     setPhase("starting");
@@ -78,7 +75,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
       await video.play();
       const detector = new Detector({ formats: ["qr_code"] });
       setPhase("scanning");
-      setMessage("Apunta al código QR del evento y mantén el teléfono estable.");
+      setMessage("Apunta al código QR del evento.");
 
       const scan = async () => {
         if (
@@ -96,7 +93,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
             return;
           }
         } catch {
-          // La cámara puede producir frames no legibles; se continúa con el siguiente.
+          // Continuar con el siguiente cuadro
         }
         frameRef.current = requestAnimationFrame(() => void scan());
       };
@@ -106,8 +103,8 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
       setPhase("error");
       setMessage(
         error instanceof Error
-          ? `${error.message} Puedes probar con un código de evento abajo.`
-          : "No se pudo iniciar la cámara. Puedes usar un código de evento abajo."
+          ? `${error.message} Puedes usar los códigos de baile o flexiones abajo.`
+          : "No se pudo iniciar la cámara."
       );
     }
   };
@@ -129,9 +126,9 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
       >
         <header className="flex items-start justify-between gap-3">
           <div>
-            <span className="ea-kicker">Eventos</span>
+            <span className="ea-kicker">Eventos independientes</span>
             <h2 id="event-qr-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
-              Escanear código QR o ingresar evento
+              QR de Baile y QR de Flexiones
             </h2>
           </div>
           <button
@@ -147,10 +144,6 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           </button>
         </header>
 
-        <p className="mt-3 text-sm leading-6 text-[#66786e]">
-          Usa la cámara para leer un QR o selecciona/escribe un código de evento. La cámara procesa la imagen en este dispositivo; no se guardan ni suben fotos o video.
-        </p>
-
         <div className="mt-4 overflow-hidden rounded-xl bg-[#182c23]">
           <video
             ref={videoRef}
@@ -162,7 +155,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           />
           {phase !== "scanning" && (
             <div className="flex aspect-video items-center justify-center px-5 text-center text-sm text-white/80">
-              {phase === "success" ? "Código leído" : "La cámara está apagada"}
+              {phase === "success" ? "Código leído" : "Cámara en espera"}
             </div>
           )}
         </div>
@@ -176,7 +169,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           {(phase === "idle" || phase === "error") && (
             <button type="button" onClick={() => void startScanner()} className="ea-button ea-button-primary">
               <Camera size={16} />
-              {phase === "error" ? "Intentar cámara de nuevo" : "Iniciar escáner"}
+              {phase === "error" ? "Reintentar cámara" : "Iniciar cámara QR"}
             </button>
           )}
           {phase === "success" && (
@@ -200,37 +193,37 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
         <div className="mt-5 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3.5">
           <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#194b3c]">
             <KeyRound size={14} className="text-[#21866b]" />
-            <span>Códigos de evento rápidos o manuales</span>
+            <span>Acceso directo por código de evento</span>
           </div>
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {presetEventCodes.map((item) => (
-              <button
-                key={item.code}
-                type="button"
-                onClick={() => triggerCode(item.code)}
-                className="ea-button ea-button-soft !px-3 !py-1.5 text-xs"
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => triggerCode("baile-zamba")}
+              className="ea-button ea-button-soft !justify-start !px-3 !py-2 text-xs"
+            >
+              <Music size={15} className="text-[#21866b]" /> QR Solo Baile (`baile-zamba`)
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerCode("10-flexiones-camara")}
+              className="ea-button ea-button-soft !justify-start !px-3 !py-2 text-xs"
+            >
+              <Dumbbell size={15} className="text-[#21866b]" /> QR Solo Flexiones (`10-flexiones-camara`)
+            </button>
           </div>
           <form onSubmit={handleManualSubmit} className="mt-3 flex gap-2">
             <input
               type="text"
               value={manualCode}
               onChange={(e) => setManualCode(e.target.value)}
-              placeholder="Ej. 10-flexiones-camara o baile-zamba"
+              placeholder="Escribe o pega baile-zamba o 10-flexiones-camara"
               className="w-full rounded-xl border border-[#d6ddd0] bg-white px-3 py-2 text-xs text-[#194b3c] outline-none focus:border-[#21866b]"
             />
             <button type="submit" className="ea-button ea-button-primary shrink-0 !px-3.5 !py-2 text-xs">
-              Validar
+              Ir al evento
             </button>
           </form>
         </div>
-
-        <p className="mt-3 text-xs leading-5 text-[#75847b]">
-          Requisito técnico para cámara: HTTPS y permiso explícito del navegador.
-        </p>
       </section>
     </div>
   );
