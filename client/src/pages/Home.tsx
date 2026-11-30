@@ -641,7 +641,9 @@ function Dashboard({
     }
     const result = await completeMutation.mutateAsync(payload);
     await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
-    const allBadges = Array.from(new Set([...(result.earnedBadges ?? []), ...(payload.eventBadgeKey ? [payload.eventBadgeKey] : [])]));
+    const allBadges = Array.from(
+      new Set([...(result.earnedBadges ?? []), ...(payload.eventBadgeKey ? [payload.eventBadgeKey] : [])])
+    );
     if (allBadges.length) {
       setCelebrationBadges(allBadges);
     } else {
@@ -675,48 +677,62 @@ function Dashboard({
   };
 
   const handleEventCode = (rawValue: string) => {
+    const normalized = rawValue.trim().toLowerCase();
+    let candidate = normalized;
+
     try {
       const url = new URL(rawValue, window.location.origin);
-      const embeddedCode = rawValue.match(/(?:event|evento)[=:\/]([a-z0-9-]+)/i)?.[1];
-      const eventCode = (url.searchParams.get("event") ?? url.searchParams.get("evento") ?? embeddedCode ?? rawValue)
-        .trim()
-        .toLowerCase();
-
-      if (eventCode === "baile-zamba") {
-        const danceMission =
-          specialEventMissions.find((m) => m.eventCode === "baile-zamba") ?? missions[missions.length - 1];
-        setEventScannerOpen(false);
-        setActiveEventSession({
-          eventCode: "baile-zamba",
-          title: "Evento: Baile y ritmo en vivo",
-          subtitle: "QR de evento validado. Pulsa Iniciar evento para comenzar o deja un comentario.",
-          kind: "baile",
-          mission: danceMission,
-        });
-        toast.success("QR de evento de baile validado.");
-        return;
+      const paramCode = (url.searchParams.get("event") ?? url.searchParams.get("evento") ?? "").trim().toLowerCase();
+      if (paramCode) {
+        candidate = paramCode;
       }
-
-      if (eventCode === "10-flexiones-camara") {
-        const pushupMission =
-          specialEventMissions.find((m) => m.eventCode === "10-flexiones-camara" || m.id === "10-flexiones-camara") ??
-          missions[0];
-        setEventScannerOpen(false);
-        setActiveEventSession({
-          eventCode: "10-flexiones-camara",
-          title: "Evento: 10 flexiones con cámara",
-          subtitle: "QR de evento validado. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
-          kind: "flexiones",
-          mission: pushupMission,
-        });
-        toast.success("QR de evento de flexiones validado.");
-        return;
-      }
-
-      toast.error("El código QR no es válido para ningún evento.");
     } catch {
-      toast.error("El código QR no es válido.");
+      // Si no es URL válida, evaluar el texto directo
     }
+
+    const isDanceEvent =
+      candidate.includes("baile-zamba") ||
+      candidate.includes("qr-evento-baile-de-la-zamba") ||
+      candidate.includes("baile") ||
+      candidate.includes("zamba");
+
+    if (isDanceEvent) {
+      const danceMission =
+        specialEventMissions.find((m) => m.eventCode === "baile-zamba") ?? missions[missions.length - 1];
+      setEventScannerOpen(false);
+      setActiveEventSession({
+        eventCode: "baile-zamba",
+        title: "Evento: Baile con cámara (3 min)",
+        subtitle: "QR de evento validado. Pulsa Iniciar evento para comenzar o deja un comentario.",
+        kind: "baile",
+        mission: danceMission,
+      });
+      toast.success("QR de evento de baile validado.");
+      return;
+    }
+
+    const isPushupEvent =
+      candidate.includes("10-flexiones-camara") ||
+      candidate.includes("qr-mision-10-flexiones-con-camara") ||
+      candidate.includes("flexiones");
+
+    if (isPushupEvent) {
+      const pushupMission =
+        specialEventMissions.find((m) => m.eventCode === "10-flexiones-camara" || m.id === "10-flexiones-camara") ??
+        missions[0];
+      setEventScannerOpen(false);
+      setActiveEventSession({
+        eventCode: "10-flexiones-camara",
+        title: "Evento: 10 flexiones con cámara",
+        subtitle: "QR de evento validado. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
+        kind: "flexiones",
+        mission: pushupMission,
+      });
+      toast.success("QR de evento de flexiones validado.");
+      return;
+    }
+
+    toast.error("El código QR no es válido para ningún evento.");
   };
 
   const handleAddEventComment = (text: string) => {
