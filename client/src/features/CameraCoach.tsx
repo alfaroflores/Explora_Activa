@@ -13,7 +13,8 @@ export type CameraCoachProps = {
 type Mode = CameraChallenge;
 type Phase = "idle" | "loading" | "active" | "error" | "complete";
 
-const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm";
 const VISIBILITY_THRESHOLD = 0.5;
 const SQUAT_DOWN_ANGLE = 125;
@@ -35,13 +36,23 @@ function visibleAt(landmarks: NormalizedLandmark[], indexes: number[]) {
 function isBalancePose(landmarks: NormalizedLandmark[]) {
   const required = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
   if (!visibleAt(landmarks, required)) return false;
-  const leftArmOut = Math.abs(landmarks[15].x - landmarks[11].x) > 0.14 && Math.abs(landmarks[15].y - landmarks[11].y) < 0.18;
-  const rightArmOut = Math.abs(landmarks[16].x - landmarks[12].x) > 0.14 && Math.abs(landmarks[16].y - landmarks[12].y) < 0.18;
+  const leftArmOut =
+    Math.abs(landmarks[15].x - landmarks[11].x) > 0.14 &&
+    Math.abs(landmarks[15].y - landmarks[11].y) < 0.18;
+  const rightArmOut =
+    Math.abs(landmarks[16].x - landmarks[12].x) > 0.14 &&
+    Math.abs(landmarks[16].y - landmarks[12].y) < 0.18;
   const leftArmStraight = jointAngle(landmarks[11], landmarks[13], landmarks[15]) > 145;
   const rightArmStraight = jointAngle(landmarks[12], landmarks[14], landmarks[16]) > 145;
   const leftFootRaised = landmarks[27].y < landmarks[25].y - 0.035;
   const rightFootRaised = landmarks[28].y < landmarks[26].y - 0.035;
-  return leftArmOut && rightArmOut && leftArmStraight && rightArmStraight && (leftFootRaised !== rightFootRaised);
+  return (
+    leftArmOut &&
+    rightArmOut &&
+    leftArmStraight &&
+    rightArmStraight &&
+    leftFootRaised !== rightFootRaised
+  );
 }
 
 function pushupElbowAngle(landmarks: NormalizedLandmark[]) {
@@ -73,18 +84,26 @@ function isJumpingJackClosed(landmarks: NormalizedLandmark[]) {
   return hipWidth > 0 && ankleWidth < hipWidth * 1.5 && armsLowered;
 }
 
-export default function CameraCoach({ onComplete, onCancel, initialMode = "squats", targetCount, targetSeconds }: CameraCoachProps) {
+export default function CameraCoach({
+  onComplete,
+  onCancel,
+  initialMode = "squats",
+  targetCount,
+  targetSeconds,
+}: CameraCoachProps) {
   const mode: Mode = initialMode;
   const repetitionGoal = targetCount ?? (mode === "jumps" ? 8 : 5);
   const balanceGoalSeconds = targetSeconds ?? 5;
-  const exerciseName = mode === "squats" ? "Sentadillas" : mode === "pushups" ? "Flexiones" : "Saltos estrella";
-  const instructions = mode === "balance"
-    ? `Levanta un pie y extiende los brazos a los lados durante ${balanceGoalSeconds} segundos. Si pierdes la postura, el cronómetro se pausa y continúa cuando la recuperes.`
-    : mode === "squats"
-      ? `Completa ${repetitionGoal} sentadillas cómodas; objetivo aproximado: 2 minutos. La cámara cuenta cada bajada y subida.`
+  const exerciseName =
+    mode === "squats" ? "Sentadillas" : mode === "pushups" ? "Flexiones" : "Saltos estrella";
+  const instructions =
+    mode === "balance"
+      ? `Levanta un pie y extiende los brazos a los lados durante ${balanceGoalSeconds} segundos.`
+      : mode === "squats"
+      ? `Completa ${repetitionGoal} sentadillas cómodas. La cámara cuenta cada bajada y subida.`
       : mode === "pushups"
-        ? `Completa ${repetitionGoal} flexiones controladas; objetivo: hasta 3 minutos. Coloca el teléfono a un lado y asegúrate de que el cuerpo aparezca completo.`
-        : `Completa ${repetitionGoal} saltos estrella; objetivo: hasta 1 minuto. Abre y cierra brazos y piernas en un espacio despejado.`;
+      ? `Completa ${repetitionGoal} flexiones controladas. Coloca el teléfono a un lado para ver todo tu cuerpo.`
+      : `Completa ${repetitionGoal} saltos estrella. Abre y cierra brazos y piernas en un espacio despejado.`;
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [status, setStatus] = useState("La cámara permanece apagada hasta que pulses “Iniciar cámara”.");
@@ -107,7 +126,7 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
   const sessionRef = useRef(0);
   const callbacksRef = useRef({ onComplete, onCancel });
 
-  const pulseExerciseGreen = (durationMs = 900) => {
+  const pulseExerciseGreen = (durationMs = 950) => {
     setIsDoingExercise(true);
     if (activePulseTimeoutRef.current !== null) {
       window.clearTimeout(activePulseTimeoutRef.current);
@@ -117,16 +136,22 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
     }, durationMs);
   };
 
-  useEffect(() => { callbacksRef.current = { onComplete, onCancel }; }, [onComplete, onCancel]);
-  useEffect(() => () => {
-    sessionRef.current += 1;
-    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
-    if (activePulseTimeoutRef.current !== null) window.clearTimeout(activePulseTimeoutRef.current);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    landmarkerRef.current?.close();
-    landmarkerRef.current = null;
-  }, []);
+  useEffect(() => {
+    callbacksRef.current = { onComplete, onCancel };
+  }, [onComplete, onCancel]);
+
+  useEffect(
+    () => () => {
+      sessionRef.current += 1;
+      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+      if (activePulseTimeoutRef.current !== null) window.clearTimeout(activePulseTimeoutRef.current);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      landmarkerRef.current?.close();
+      landmarkerRef.current = null;
+    },
+    []
+  );
 
   const stopCamera = () => {
     sessionRef.current += 1;
@@ -152,7 +177,7 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
   const startCamera = async () => {
     const sessionId = ++sessionRef.current;
     setPhase("loading");
-    setStatus("Solicitando acceso a la cámara y preparando la detección en este dispositivo…");
+    setStatus("Solicitando acceso a la cámara y preparando la detección…");
     setCount(0);
     countRef.current = 0;
     setBalanceSeconds(0);
@@ -163,24 +188,43 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
     pushupDownRef.current = false;
     jumpingJackOpenRef.current = false;
     completedRef.current = false;
+
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Este navegador no ofrece acceso a la cámara.");
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-      if (sessionId !== sessionRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Este navegador no ofrece acceso a la cámara.");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false,
+      });
+      if (sessionId !== sessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       streamRef.current = stream;
       const video = videoRef.current;
       if (!video) throw new Error("No se pudo preparar la vista de cámara.");
       video.srcObject = stream;
       await video.play();
-      if (sessionId !== sessionRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      if (sessionId !== sessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const vision = await FilesetResolver.forVisionTasks(WASM_URL);
-      if (sessionId !== sessionRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      if (sessionId !== sessionRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const landmarker = await PoseLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" },
         runningMode: "VIDEO",
         numPoses: 1,
       });
-      if (sessionId !== sessionRef.current) { landmarker.close(); stream.getTracks().forEach((track) => track.stop()); return; }
+      if (sessionId !== sessionRef.current) {
+        landmarker.close();
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       landmarkerRef.current = landmarker;
       setPhase("active");
       setStatus(instructions);
@@ -199,77 +243,90 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
           if (!landmarks) {
             balanceLastFrameRef.current = null;
             setIsDoingExercise(false);
-            setStatus(mode === "balance" ? "No detecto tu postura. El cronómetro está pausado; vuelve a colocarte." : "No detecto tu postura completa. Ajusta el encuadre dentro del recuadro.");
+            setStatus("No detecto ejercicio activo. Coloca tu cuerpo dentro del recuadro.");
           } else if (mode === "squats") {
             const visible = visibleAt(landmarks, [23, 24, 25, 26, 27, 28]);
             if (!visible) {
               setIsDoingExercise(false);
-              setStatus("Ajusta la cámara para que se vean tus caderas, rodillas y tobillos.");
+              setStatus("Ajusta la cámara para ver caderas, rodillas y tobillos.");
             } else {
-              const kneeAngle = (jointAngle(landmarks[23], landmarks[25], landmarks[27]) + jointAngle(landmarks[24], landmarks[26], landmarks[28])) / 2;
+              const kneeAngle =
+                (jointAngle(landmarks[23], landmarks[25], landmarks[27]) +
+                  jointAngle(landmarks[24], landmarks[26], landmarks[28])) /
+                2;
               if (kneeAngle < SQUAT_DOWN_ANGLE) {
                 squatDownRef.current = true;
-                pulseExerciseGreen(900);
+                pulseExerciseGreen(950);
               }
               if (squatDownRef.current && kneeAngle > SQUAT_UP_ANGLE) {
                 squatDownRef.current = false;
                 countRef.current += 1;
                 setCount(countRef.current);
-                pulseExerciseGreen(900);
+                pulseExerciseGreen(950);
                 if (countRef.current >= repetitionGoal) finish();
               }
-              setStatus(squatDownRef.current ? "Bajada detectada: vuelve a subir para contar." : `Persona visible. Haz una sentadilla cómoda; meta: ${repetitionGoal}.`);
+              setStatus(
+                squatDownRef.current
+                  ? "Bajada detectada: vuelve a subir para contar."
+                  : `Realiza una sentadilla cómoda · meta: ${repetitionGoal}.`
+              );
             }
           } else if (mode === "balance") {
             if (isBalancePose(landmarks)) {
-              if (balanceLastFrameRef.current !== null) balanceAccumulatedMsRef.current += Math.min(250, now - balanceLastFrameRef.current);
+              if (balanceLastFrameRef.current !== null) {
+                balanceAccumulatedMsRef.current += Math.min(250, now - balanceLastFrameRef.current);
+              }
               balanceLastFrameRef.current = now;
               const elapsed = Math.floor(balanceAccumulatedMsRef.current / 1000);
               setBalanceSeconds(elapsed);
               setIsDoingExercise(true);
-              setStatus("¡Buena postura! Mantén los brazos extendidos y el pie levantado.");
+              setStatus("¡Ejercicio en curso! Mantén la postura.");
               if (balanceAccumulatedMsRef.current >= balanceGoalSeconds * 1000) finish();
             } else {
               balanceLastFrameRef.current = null;
               setIsDoingExercise(false);
               setBalanceSeconds(Math.floor(balanceAccumulatedMsRef.current / 1000));
-              setStatus("Tiempo pausado. Extiende los brazos a los lados y vuelve a levantar un pie para continuar.");
+              setStatus("Sin ejercicio activo. Mantén brazos extendidos y un pie elevado.");
             }
           } else if (mode === "pushups") {
             const elbowAngle = pushupElbowAngle(landmarks);
             if (elbowAngle === null) {
               setIsDoingExercise(false);
-              setStatus("Muestra el cuerpo de lado y alinea hombros, caderas y tobillos.");
+              setStatus("Muestra el cuerpo de lado alineando hombros, caderas y tobillos.");
             } else {
               if (elbowAngle < 105) {
                 pushupDownRef.current = true;
-                pulseExerciseGreen(900);
+                pulseExerciseGreen(950);
               }
               if (pushupDownRef.current && elbowAngle > 150) {
                 pushupDownRef.current = false;
                 countRef.current += 1;
                 setCount(countRef.current);
-                pulseExerciseGreen(900);
+                pulseExerciseGreen(950);
                 if (countRef.current >= repetitionGoal) finish();
               }
-              setStatus(pushupDownRef.current ? "Flexión detectada: vuelve a extender los brazos para contar." : `Perfil detectado. Baja y vuelve a extender los brazos; meta: ${repetitionGoal}.`);
+              setStatus(
+                pushupDownRef.current
+                  ? "Flexión detectada: vuelve a subir para contar."
+                  : `Realiza las flexiones controladas · meta: ${repetitionGoal}.`
+              );
             }
           } else {
             const open = isJumpingJackOpen(landmarks);
             const closed = isJumpingJackClosed(landmarks);
             if (open) {
               jumpingJackOpenRef.current = true;
-              pulseExerciseGreen(900);
-              setStatus("Posición abierta detectada: cierra brazos y piernas para contar el salto.");
+              pulseExerciseGreen(950);
+              setStatus("Posición abierta detectada: cierra brazos y piernas para contar.");
             } else if (closed && jumpingJackOpenRef.current) {
               jumpingJackOpenRef.current = false;
               countRef.current += 1;
               setCount(countRef.current);
-              pulseExerciseGreen(900);
+              pulseExerciseGreen(950);
               if (countRef.current >= repetitionGoal) finish();
-              setStatus(`Salto contado. Meta: ${repetitionGoal}; sigue a un ritmo cómodo.`);
+              setStatus(`Salto contado · meta: ${repetitionGoal}.`);
             } else if (!closed) {
-              setStatus("Extiende los brazos arriba y separa las piernas; mantén todo el cuerpo dentro del encuadre.");
+              setStatus("Abre y cierra brazos y piernas dentro del recuadro.");
             }
           }
         } catch {
@@ -286,8 +343,8 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
       if (sessionId !== sessionRef.current) return;
       stopCamera();
       setPhase("error");
-      const detail = error instanceof Error ? error.message : "No se pudo iniciar la cámara o cargar el modelo.";
-      setStatus(`${detail} Revisa el permiso de cámara y vuelve a intentarlo.`);
+      const detail = error instanceof Error ? error.message : "No se pudo iniciar la cámara.";
+      setStatus(`${detail} Revisa los permisos e inténtalo de nuevo.`);
     }
   };
 
@@ -297,17 +354,35 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
     setStatus("La cámara permanece apagada hasta que pulses “Iniciar cámara”.");
   };
 
-  const cancel = () => { stopCamera(); callbacksRef.current.onCancel(); };
-  const title = mode === "balance" ? "Equilibrio en un pie" : mode === "squats" ? "Sentadillas suaves" : mode === "pushups" ? "Flexiones exploradoras" : "Saltos estrella";
+  const cancel = () => {
+    stopCamera();
+    callbacksRef.current.onCancel();
+  };
+
+  const title =
+    mode === "balance"
+      ? "Equilibrio en un pie"
+      : mode === "squats"
+      ? "Sentadillas suaves"
+      : mode === "pushups"
+      ? "Flexiones exploradoras"
+      : "Saltos estrella";
 
   return (
     <section className="ea-camera-card" aria-labelledby="camera-coach-title">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 id="camera-coach-title" className="font-display text-xl font-black">{title}</h2>
+          <h2 id="camera-coach-title" className="font-display text-xl font-black">
+            {title}
+          </h2>
           <p className="mt-1 text-sm opacity-75">Coach de movimiento con cámara</p>
         </div>
-        <button type="button" onClick={cancel} className="ea-button ea-button-soft !px-3 !py-2 text-sm" aria-label="Cerrar coach de movimiento">
+        <button
+          type="button"
+          onClick={cancel}
+          className="ea-button ea-button-soft !px-3 !py-2 text-sm"
+          aria-label="Cerrar coach de movimiento"
+        >
           Cerrar
         </button>
       </div>
@@ -334,19 +409,19 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
         {phase === "active" && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
             <div
-              className={`relative h-[84%] w-[62%] rounded-2xl border-4 transition-colors duration-200 ${
+              className={`relative h-[85%] w-[64%] rounded-2xl border-4 transition-colors duration-200 ${
                 isDoingExercise
                   ? "border-emerald-400 bg-emerald-400/10 shadow-[0_0_20px_rgba(52,211,153,0.45)]"
                   : "border-red-500 bg-red-500/10 shadow-[0_0_20px_rgba(239,68,68,0.4)]"
               }`}
-              aria-label={isDoingExercise ? "Enfoque corporal activo en verde" : "Sin movimiento detectado, marco en rojo"}
+              aria-label={isDoingExercise ? "Realizando ejercicio en verde" : "Sin ejercicio en rojo"}
             >
               <span
                 className={`absolute -top-3 left-3 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white ${
                   isDoingExercise ? "bg-emerald-600" : "bg-red-600"
                 }`}
               >
-                {isDoingExercise ? "Realizando ejercicio" : "Sin ejercicio detectado"}
+                {isDoingExercise ? "Realizando ejercicio" : "Sin ejercicio"}
               </span>
             </div>
           </div>
@@ -359,7 +434,9 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
         )}
       </div>
 
-      <p className="mt-3 text-sm font-semibold" role="status" aria-live="polite">{status}</p>
+      <p className="mt-3 text-sm font-semibold" role="status" aria-live="polite">
+        {status}
+      </p>
 
       {phase === "active" && (
         <div className="mt-2 font-display text-2xl font-black" aria-live="polite">
