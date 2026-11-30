@@ -12,25 +12,8 @@ type EventQrScannerProps = {
   onClose: () => void;
 };
 
-const OFFICIAL_EVENT_QR_PAYLOADS = [
-  {
-    code: "baile-zamba",
-    label: "QR Evento Baile",
-    payload: "https://exploraactiva.app/evento?event=baile-zamba",
-  },
-  {
-    code: "10-flexiones-camara",
-    label: "QR Evento Flexiones",
-    payload: "https://exploraactiva.app/evento?event=10-flexiones-camara",
-  },
-];
-
 function getBarcodeDetector() {
   return (globalThis as typeof globalThis & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
-}
-
-function buildQrImageUrl(data: string): string {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=180x180&margin=8&data=${encodeURIComponent(data)}`;
 }
 
 export default function EventQrScanner({ onDetected, onClose }: EventQrScannerProps) {
@@ -39,9 +22,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
   const frameRef = useRef<number | null>(null);
   const detectedRef = useRef(false);
   const [phase, setPhase] = useState<"idle" | "starting" | "scanning" | "error" | "success">("idle");
-  const [message, setMessage] = useState(
-    "Escanea un código QR de evento con la cámara o usa uno de los QR generados para validar el evento."
-  );
+  const [message, setMessage] = useState("Apunta la cámara al código QR del evento para validarlo.");
 
   const stopStream = () => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
@@ -58,7 +39,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
     if (!cleaned || detectedRef.current) return;
     detectedRef.current = true;
     setPhase("success");
-    setMessage("QR leído. Validando evento…");
+    setMessage("Código QR detectado. Validando evento…");
     stopStream();
     onDetected(cleaned);
   };
@@ -67,12 +48,12 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
     const Detector = getBarcodeDetector();
     if (!Detector) {
       setPhase("error");
-      setMessage("Este navegador no admite escaneo QR con cámara. Usa uno de los QR generados de abajo.");
+      setMessage("Este navegador no soporta escaneo QR con cámara.");
       return;
     }
     if (!window.isSecureContext && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
       setPhase("error");
-      setMessage("El escáner con cámara requiere HTTPS. Usa uno de los QR generados de abajo.");
+      setMessage("El escáner de cámara requiere conexión segura HTTPS.");
       return;
     }
     setPhase("starting");
@@ -91,7 +72,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
       await video.play();
       const detector = new Detector({ formats: ["qr_code"] });
       setPhase("scanning");
-      setMessage("Apunta al código QR del evento.");
+      setMessage("Escaneando código QR…");
 
       const scan = async () => {
         if (
@@ -109,7 +90,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
             return;
           }
         } catch {
-          // Continuar con el siguiente cuadro
+          // Seguir escaneando el siguiente cuadro
         }
         frameRef.current = requestAnimationFrame(() => void scan());
       };
@@ -117,11 +98,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
     } catch (error) {
       stopStream();
       setPhase("error");
-      setMessage(
-        error instanceof Error
-          ? `${error.message} Puedes escanear o usar uno de los QR generados abajo.`
-          : "No se pudo iniciar la cámara."
-      );
+      setMessage(error instanceof Error ? error.message : "No se pudo iniciar la cámara.");
     }
   };
 
@@ -165,7 +142,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           />
           {phase !== "scanning" && (
             <div className="flex aspect-video items-center justify-center px-5 text-center text-sm text-white/80">
-              {phase === "success" ? "QR leído" : "Activa la cámara o usa un QR de evento válido"}
+              {phase === "success" ? "QR leído" : "Pulsa Iniciar cámara QR para escanear el código del evento"}
             </div>
           )}
         </div>
@@ -175,7 +152,7 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           <span>{message}</span>
         </p>
 
-        <div className="mt-4 flex flex-wrap gap-3">
+        <div className="mt-5 flex flex-wrap gap-3">
           {(phase === "idle" || phase === "error") && (
             <button type="button" onClick={() => void startScanner()} className="ea-button ea-button-primary">
               <Camera size={16} />
@@ -198,29 +175,6 @@ export default function EventQrScanner({ onDetected, onClose }: EventQrScannerPr
           >
             Cerrar
           </button>
-        </div>
-
-        <div className="mt-5 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3.5">
-          <div className="text-xs font-extrabold uppercase tracking-wider text-[#194b3c]">
-            Códigos QR válidos de eventos
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            {OFFICIAL_EVENT_QR_PAYLOADS.map((qr) => (
-              <button
-                key={qr.code}
-                type="button"
-                onClick={() => triggerCode(qr.payload)}
-                className="flex flex-col items-center gap-2 rounded-xl border border-[#dce4d4] bg-white p-2.5 text-center transition hover:border-[#21866b] hover:bg-[#f0f5e9]"
-              >
-                <img
-                  src={buildQrImageUrl(qr.payload)}
-                  alt={qr.label}
-                  className="h-28 w-28 rounded-lg object-contain"
-                />
-                <span className="text-xs font-extrabold text-[#194b3c]">{qr.label}</span>
-              </button>
-            ))}
-          </div>
         </div>
       </section>
     </div>
