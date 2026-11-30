@@ -4,6 +4,10 @@ import type { RoutePoint } from "./geometry";
 declare global {
   interface Window {
     google?: typeof google;
+    __MANUS_CONFIG__?: {
+      apiUrl?: string;
+      apiBrowserKey?: string;
+    };
   }
 }
 
@@ -64,6 +68,7 @@ export default function MapCanvas({
 }: MapCanvasProps) {
   const elementRef = useRef<HTMLDivElement>(null);
   const [mapError, setMapError] = useState(false);
+  const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   const markerJson = JSON.stringify(pins);
   const routeJson = JSON.stringify(route);
   const centerLat = center?.lat;
@@ -74,6 +79,11 @@ export default function MapCanvas({
   useEffect(() => {
     setMapError(false);
     if (!center || !elementRef.current) return;
+    if (!window.__MANUS_CONFIG__?.apiUrl || !window.__MANUS_CONFIG__?.apiBrowserKey) {
+      setMapError(true);
+      return;
+    }
+
     let cancelled = false;
     loadGoogleMaps()
       .then(() => {
@@ -133,21 +143,76 @@ export default function MapCanvas({
   }, [centerLat, centerLng, markerJson, routeJson, avatarLat, avatarLng]);
 
   if (!center || mapError) {
+    const activePin = pins.find((p) => p.id === selectedPinId) ?? pins[0] ?? null;
+    const osmEmbedUrl = center
+      ? `https://www.openstreetmap.org/export/embed.html?bbox=${(center.lng - 0.008).toFixed(5)}%2C${(center.lat - 0.006).toFixed(5)}%2C${(center.lng + 0.008).toFixed(5)}%2C${(center.lat + 0.006).toFixed(5)}&layer=mapnik&marker=${center.lat.toFixed(5)}%2C${center.lng.toFixed(5)}`
+      : null;
+
     return (
-      <div className={`map-fallback ${className}`} role="img" aria-label="Mapa conceptual de zona de demostración">
-        <span className="map-demo-label">{mapError ? "Mapa no disponible · vista de ejemplo" : demoLabel}</span>
-        <div className="map-path map-path-one" />
-        <div className="map-path map-path-two" />
-        <div className="map-path map-path-three" />
-        <div className="map-water" />
-        <span className="map-park-label">PARQUE</span>
-        {pins.slice(0, 4).map((pin, index) => (
-          <span className={`map-pin map-pin-${index + 1}`} key={pin.id} title={pin.title}>
-            {index + 1}
-          </span>
-        ))}
-        {pins.length === 0 && <span className="map-pin map-pin-2">1</span>}
-        <span className="map-compass">N ↑</span>
+      <div className={`space-y-2.5 ${className}`}>
+        <div
+          className="relative min-h-[250px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
+          role="region"
+          aria-label="Mapa de zona de ExploraActiva"
+        >
+          {osmEmbedUrl ? (
+            <iframe
+              title="Mapa de ubicación actual en OpenStreetMap"
+              src={osmEmbedUrl}
+              className="h-[260px] w-full border-0"
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          ) : (
+            <div className="map-fallback min-h-[250px] w-full" role="img" aria-label="Mapa conceptual de zona de demostración">
+              <span className="map-demo-label">{demoLabel}</span>
+              <div className="map-path map-path-one" />
+              <div className="map-path map-path-two" />
+              <div className="map-path map-path-three" />
+              <div className="map-water" />
+              <span className="map-park-label">PARQUE</span>
+              {pins.slice(0, 4).map((pin, index) => (
+                <button
+                  type="button"
+                  key={pin.id}
+                  onClick={() => setSelectedPinId(pin.id)}
+                  className={`map-pin map-pin-${index + 1}`}
+                  title={pin.title}
+                >
+                  {index + 1}
+                </button>
+              ))}
+              {pins.length === 0 && <span className="map-pin map-pin-2">1</span>}
+              <span className="map-compass">N ↑</span>
+            </div>
+          )}
+        </div>
+
+        {center && pins.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1">
+            {pins.slice(0, 4).map((pin, idx) => (
+              <button
+                key={pin.id}
+                type="button"
+                onClick={() => setSelectedPinId(pin.id)}
+                className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
+                  activePin?.id === pin.id
+                    ? "bg-[#194b3c] text-white"
+                    : "bg-[#f0f5e9] text-[#194b3c] hover:bg-[#e1ecd4]"
+                }`}
+              >
+                {idx + 1}. {pin.title}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {activePin && (
+          <div className="rounded-xl bg-[#f7faf3] px-3 py-2 text-xs text-[#53685b]">
+            <strong className="text-[#194b3c]">{activePin.title}:</strong>{" "}
+            {activePin.position.lat.toFixed(5)}, {activePin.position.lng.toFixed(5)}
+          </div>
+        )}
       </div>
     );
   }
