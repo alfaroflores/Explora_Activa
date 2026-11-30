@@ -64,12 +64,12 @@ export const missions: Mission[] = [
     title: "Baile libre con música",
     category: "Música y expresión",
     description:
-      "Muévete a tu manera durante 2 minutos. Al iniciar, la misión reproduce una pista bailable aleatoria para tu sesión.",
-    duration: "2 min",
+      "Baila durante 3 minutos con cámara activa. El reloj solo baja cuando hay movimiento (en verde); si te detienes (en rojo), se pausa.",
+    duration: "3 min",
     points: 20,
     level: "Suave",
     music: true,
-    targetSeconds: 120,
+    targetSeconds: 180,
     offset: { lat: 0.0002, lng: -0.0007 },
   },
 ];
@@ -93,15 +93,15 @@ export const specialEventMissions: Mission[] = [
   },
   {
     id: "evento-baile-zamba",
-    title: "Evento: Baile y ritmo en vivo",
+    title: "Evento: Baile con cámara (3 min)",
     category: "Evento especial",
     description:
-      "Evento desbloqueado por QR. Baila durante 2 minutos con pistas aleatorias para ganar tu insignia animada de baile.",
-    duration: "2 min",
+      "Evento desbloqueado por QR. Baila 3 minutos con cámara activa: el tiempo baja solo cuando hay movimiento (verde).",
+    duration: "3 min",
     points: 50,
     level: "Suave",
     music: true,
-    targetSeconds: 120,
+    targetSeconds: 180,
     eventCode: "baile-zamba",
     specialEvent: true,
     badgeKey: "evento-baile-zamba",
@@ -116,7 +116,7 @@ export function getLocalDayKey(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-export function getDailyMusicTrackIndex(date = new Date(), trackCount = 2) {
+export function getDailyMusicTrackIndex(date = new Date(), trackCount = 5) {
   if (trackCount < 1) return 0;
   const dayNumber = Math.floor(new Date(`${getLocalDayKey(date)}T00:00:00`).getTime() / 86_400_000);
   return Math.abs(dayNumber) % trackCount;
