@@ -21,6 +21,20 @@ import type { ExploraProfile } from "../features/types";
 import { Loader2, QrCode, ShieldCheck } from "lucide-react";
 
 type Tab = "explorar" | "ruta" | "misiones" | "historial" | "perfil" | "planes";
+type AvatarKey = "explorer1" | "explorer2" | "explorer3";
+
+interface StoredAccount {
+  id: string;
+  email: string;
+  profile: ExploraProfile;
+  activities: any[];
+}
+
+interface LocalAuthStore {
+  activeAccountId: string | null;
+  accounts: Record<string, StoredAccount>;
+}
+
 const CameraCoach = lazy(() => import("../features/CameraCoach"));
 const navItems = [
   { id: "explorar" as const, label: "Explorar", icon: Compass },
@@ -31,37 +45,240 @@ const navItems = [
   { id: "planes" as const, label: "Membresías", icon: Award },
 ];
 
-const DEMO_STORAGE_KEY = "explora_activa_demo_profile_v1";
+const AUTH_STORAGE_KEY = "explora_activa_local_auth_v2";
 
-function createDefaultDemoProfile(displayName = "Explorador"): ExploraProfile {
-  return {
-    id: 1,
-    userId: 1,
-    displayName,
-    avatarKey: "explorer1",
-    points: 120,
+function loadAuthStore(): LocalAuthStore {
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return { activeAccountId: null, accounts: {} };
+    const parsed = JSON.parse(raw) as LocalAuthStore;
+    return {
+      activeAccountId: parsed.activeAccountId ?? null,
+      accounts: parsed.accounts ?? {},
+    };
+  } catch {
+    return { activeAccountId: null, accounts: {} };
+  }
+}
+
+function saveAuthStore(store: LocalAuthStore) {
+  try {
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignorar errores de almacenamiento en modo privado
+  }
+}
+
+function buildNewAccount(displayName: string, email: string, avatarKey: AvatarKey): StoredAccount {
+  const cleanEmail = email.trim().toLowerCase() || `${displayName.trim().toLowerCase().replace(/\s+/g, ".")}@explora.local`;
+  const id = `acc_${btoa(unescape(encodeURIComponent(cleanEmail))).replace(/=+$/, "")}`;
+  const profile = {
+    id: Date.now(),
+    userId: Date.now(),
+    displayName: displayName.trim() || "Explorador",
+    email: cleanEmail,
+    avatarKey,
+    points: 100,
     streakDays: 1,
     badges: ["primer-paso"],
     onboardingComplete: true,
   } as unknown as ExploraProfile;
+
+  return {
+    id,
+    email: cleanEmail,
+    profile,
+    activities: [],
+  };
 }
 
-function loadDemoProfile(): ExploraProfile | null {
-  try {
-    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as ExploraProfile;
-  } catch {
-    return null;
-  }
-}
+function AuthPortalModal({
+  accounts,
+  initialMode = "login",
+  onClose,
+  onLoginExisting,
+  onCreateAccount,
+}: {
+  accounts: StoredAccount[];
+  initialMode?: "login" | "register";
+  onClose: () => void;
+  onLoginExisting: (accountId: string) => void;
+  onCreateAccount: (displayName: string, email: string, avatarKey: AvatarKey) => void;
+}) {
+  const [mode, setMode] = useState<"login" | "register">(accounts.length === 0 ? "register" : initialMode);
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id ?? "");
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [avatarKey, setAvatarKey] = useState<AvatarKey>("explorer1");
 
-function saveDemoProfile(profile: ExploraProfile) {
-  try {
-    window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(profile));
-  } catch {
-    // Ignorar errores de almacenamiento en modo privado
-  }
+  const handleCreateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!displayName.trim()) {
+      toast.error("Escribe tu nombre de explorador.");
+      return;
+    }
+    onCreateAccount(displayName, email, avatarKey);
+  };
+
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAccountId) {
+      toast.error("Selecciona una cuenta o crea una nueva.");
+      return;
+    }
+    onLoginExisting(selectedAccountId);
+  };
+
+  return (
+    <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+      <section
+        className="ea-modal max-w-lg"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <span className="ea-kicker">Cuenta de ExploraActiva</span>
+            <h2 id="auth-modal-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+              {mode === "login" ? "Iniciar sesión" : "Crear tu cuenta"}
+            </h2>
+          </div>
+          <button type="button" className="ea-button ea-button-soft !p-2" onClick={onClose} aria-label="Cerrar">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[#f0f5e9] p-1">
+          <button
+            type="button"
+            className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "login" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`}
+            onClick={() => setMode("login")}
+          >
+            Iniciar sesión
+          </button>
+          <button
+            type="button"
+            className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "register" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`}
+            onClick={() => setMode("register")}
+          >
+            Crear cuenta
+          </button>
+        </div>
+
+        {mode === "login" ? (
+          <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
+            {accounts.length > 0 ? (
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                  Cuentas guardadas en este navegador
+                </label>
+                <div className="space-y-2">
+                  {accounts.map((acc) => {
+                    const av = avatarOptions.find((a) => a.id === acc.profile.avatarKey) ?? avatarOptions[0];
+                    const avSrc = av.src.startsWith("/") ? `${import.meta.env.BASE_URL}${av.src.slice(1)}` : av.src;
+                    const active = selectedAccountId === acc.id;
+                    return (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => setSelectedAccountId(acc.id)}
+                        className={`flex w-full items-center justify-between rounded-2xl border p-3 text-left transition ${
+                          active ? "border-[#21866b] bg-[#f0f5e9]" : "border-[#e6e9df] bg-white hover:bg-[#fafcf7]"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <img src={avSrc} alt={acc.profile.displayName} className="h-10 w-10 rounded-full object-cover" />
+                          <div>
+                            <div className="text-sm font-bold text-[#194b3c]">{acc.profile.displayName}</div>
+                            <div className="text-xs text-[#60746a]">{acc.email}</div>
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#21866b]">
+                          {Number((acc.profile as any).points ?? 0)} pts
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-[#fff5df] p-4 text-sm text-[#795a33]">
+                Aún no hay cuentas guardadas en este dispositivo. Cambia a <strong>Crear cuenta</strong> para registrar tu perfil.
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={accounts.length === 0}
+              className="ea-button ea-button-primary w-full disabled:opacity-50"
+            >
+              Entrar a mi cuenta
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Nombre o apodo
+              </label>
+              <input
+                type="text"
+                required
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="Ej. Valeria"
+                className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Correo (opcional para identificar tu cuenta)
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="tu.correo@ejemplo.com"
+                className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Elige tu avatar
+              </label>
+              <div className="mt-2 grid grid-cols-3 gap-2.5">
+                {avatarOptions.map((option) => {
+                  const src = option.src.startsWith("/") ? `${import.meta.env.BASE_URL}${option.src.slice(1)}` : option.src;
+                  const isSelected = avatarKey === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setAvatarKey(option.id as AvatarKey)}
+                      className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-xs font-bold transition ${
+                        isSelected ? "border-[#21866b] bg-[#f0f5e9] text-[#194b3c]" : "border-[#e6e9df] bg-white text-[#60746a]"
+                      }`}
+                    >
+                      <img src={src} alt={option.label} className="h-12 w-12 rounded-full object-cover" />
+                      <span>{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button type="submit" className="ea-button ea-button-primary w-full">
+              Crear y guardar cuenta
+            </button>
+          </form>
+        )}
+      </section>
+    </div>
+  );
 }
 
 function LoadingScreen({ label }: { label: string }) {
@@ -102,7 +319,21 @@ function QRDemo({ mission, onContinue, onClose }: { mission: Mission; onContinue
   return <div className="ea-modal-backdrop" role="presentation" onClick={onClose}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qr-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Código ilustrativo</span><h2 id="qr-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{mission.title}</h2></div><button className="ea-button ea-button-soft" onClick={onClose} type="button">Cerrar</button></div><div className="mx-auto my-5 grid aspect-square w-44 grid-cols-9 gap-1 rounded-xl border-8 border-white bg-white p-1 shadow" aria-label="Código QR de demostración no funcional">{cells.map((cell,index)=><span key={index} className={cell ? "rounded-[2px] bg-[#194b3c]" : "bg-white"}/>)}</div><div className="rounded-xl bg-[#fff5df] p-3 text-sm leading-5 text-[#795a33]">Este QR no se puede escanear ni activa una zona real. Úsalo para mostrar cómo se vería la función; puedes continuar con el reto de muestra.</div><button type="button" className="ea-button ea-button-primary mt-4 w-full" onClick={onContinue}><QrCode size={16}/> Continuar con el reto</button></section></div>;
 }
 
-function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false, onDemoProfileChange }: { profile: ExploraProfile; logout: () => Promise<void>; initialTab?: Tab; demoMode?: boolean; onDemoProfileChange?: (next: ExploraProfile) => void }) {
+function Dashboard({
+  profile,
+  activities: initialActivities,
+  logout,
+  initialTab = "explorar",
+  demoMode = false,
+  onUpdateLocalAccount,
+}: {
+  profile: ExploraProfile;
+  activities?: any[];
+  logout: () => Promise<void>;
+  initialTab?: Tab;
+  demoMode?: boolean;
+  onUpdateLocalAccount?: (updater: (acc: StoredAccount) => StoredAccount) => void;
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [editProfile, setEditProfile] = useState(false);
   const [cameraMission, setCameraMission] = useState<Mission | null>(null);
@@ -116,25 +347,29 @@ function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false,
   const [missionStart, setMissionStart] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [celebrationBadges, setCelebrationBadges] = useState<string[]>([]);
-  const [demoActivities, setDemoActivities] = useState<any[]>([]);
   const tracker = useRouteTracker();
   const utils = trpc.useUtils();
   const activitiesQuery = trpc.explora.activities.useQuery(undefined, { enabled: !demoMode, retry: false });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
   const completeMutation = trpc.explora.completeActivity.useMutation();
-  const activities = demoMode ? demoActivities : (activitiesQuery.data ?? []);
+  const activities = demoMode ? (initialActivities ?? []) : (activitiesQuery.data ?? []);
   const todayKey = getLocalDayKey();
   const completedTitles = useMemo(() => new Set(activities.filter((activity) => activity.activityType === "mission" && getLocalDayKey(new Date(activity.createdAt)) === todayKey).map((activity) => activity.title)), [activities, todayKey]);
   const selectedAvatar = avatarOptions.find(a=>a.id===profile.avatarKey) ?? avatarOptions[0];
   const avatarSrc = selectedAvatar.src.startsWith("/") ? `${import.meta.env.BASE_URL}${selectedAvatar.src.slice(1)}` : selectedAvatar.src;
 
-  const updateProfile = async (displayName: string, avatarKey: "explorer1" | "explorer2" | "explorer3") => {
+  const updateProfile = async (displayName: string, avatarKey: AvatarKey) => {
     if (demoMode) {
-      const updated = { ...profile, displayName, avatarKey };
-      saveDemoProfile(updated);
-      onDemoProfileChange?.(updated);
+      onUpdateLocalAccount?.((acc) => ({
+        ...acc,
+        profile: {
+          ...acc.profile,
+          displayName,
+          avatarKey,
+        },
+      }));
       setEditProfile(false);
-      toast.success("Perfil actualizado.");
+      toast.success("Perfil actualizado y guardado.");
       return;
     }
     try {
@@ -150,7 +385,7 @@ function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false,
   const completeActivity = async (payload: { activityType: "mission" | "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) => {
     if (demoMode) {
       const earnedBadges: string[] = [];
-      if (demoActivities.length === 0) earnedBadges.push("primer-paso");
+      if (activities.length === 0) earnedBadges.push("primer-paso");
       if (payload.activityType === "mission" && payload.title === "10 flexiones con cámara") earnedBadges.push("evento-10-flexiones-camara");
       const nextActivity = {
         id: Date.now(),
@@ -160,16 +395,19 @@ function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false,
         route: payload.route,
         createdAt: new Date().toISOString(),
       };
-      setDemoActivities((prev) => [nextActivity, ...prev]);
-      const currentBadges = Array.isArray((profile as any).badges) ? (profile as any).badges : [];
-      const mergedBadges = Array.from(new Set([...currentBadges, ...earnedBadges]));
-      const updatedProfile = {
-        ...profile,
-        points: Number((profile as any).points ?? 0) + 50,
-        badges: mergedBadges,
-      } as ExploraProfile;
-      saveDemoProfile(updatedProfile);
-      onDemoProfileChange?.(updatedProfile);
+      onUpdateLocalAccount?.((acc) => {
+        const currentBadges = Array.isArray((acc.profile as any).badges) ? (acc.profile as any).badges : [];
+        const mergedBadges = Array.from(new Set([...currentBadges, ...earnedBadges]));
+        return {
+          ...acc,
+          activities: [nextActivity, ...acc.activities],
+          profile: {
+            ...acc.profile,
+            points: Number((acc.profile as any).points ?? 0) + 50,
+            badges: mergedBadges,
+          } as ExploraProfile,
+        };
+      });
       if (earnedBadges.length) setCelebrationBadges(earnedBadges);
       else toast.success("Actividad guardada · +50 puntos.");
       return;
@@ -263,39 +501,110 @@ function Dashboard({ profile, logout, initialTab = "explorar", demoMode = false,
 
 export default function Home() {
   const { loading, user, logout } = useAuth();
-  const [demoProfile, setDemoProfile] = useState<ExploraProfile | null>(() => loadDemoProfile());
-  const profileQuery = trpc.explora.profile.useQuery(undefined, { enabled: Boolean(user) && !demoProfile, retry: false });
+  const [authStore, setAuthStore] = useState<LocalAuthStore>(() => loadAuthStore());
+  const [authModalMode, setAuthModalMode] = useState<"login" | "register" | null>(null);
+  const activeAccount = authStore.activeAccountId ? authStore.accounts[authStore.activeAccountId] ?? null : null;
+  const profileQuery = trpc.explora.profile.useQuery(undefined, { enabled: Boolean(user) && !activeAccount, retry: false });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
 
-  const login = () => {
+  const updateStore = (updater: (prev: LocalAuthStore) => LocalAuthStore) => {
+    setAuthStore((prev) => {
+      const next = updater(prev);
+      saveAuthStore(next);
+      return next;
+    });
+  };
+
+  const openAuthPortal = (mode: "login" | "register") => {
     try {
       startLogin();
     } catch {
-      const initial = createDefaultDemoProfile("Explorador");
-      saveDemoProfile(initial);
-      setDemoProfile(initial);
-      toast.success("Modo exploración activo en GitHub Pages.");
+      setAuthModalMode(mode);
     }
   };
 
+  const handleCreateAccount = (displayName: string, email: string, avatarKey: AvatarKey) => {
+    const newAccount = buildNewAccount(displayName, email, avatarKey);
+    updateStore((prev) => ({
+      activeAccountId: newAccount.id,
+      accounts: {
+        ...prev.accounts,
+        [newAccount.id]: newAccount,
+      },
+    }));
+    setAuthModalMode(null);
+    toast.success(`¡Cuenta creada para ${newAccount.profile.displayName}!`);
+  };
+
+  const handleLoginExisting = (accountId: string) => {
+    const existing = authStore.accounts[accountId];
+    if (!existing) return;
+    updateStore((prev) => ({
+      ...prev,
+      activeAccountId: accountId,
+    }));
+    setAuthModalMode(null);
+    toast.success(`Bienvenido de nuevo, ${existing.profile.displayName}.`);
+  };
+
+  const handleUpdateActiveAccount = (updater: (acc: StoredAccount) => StoredAccount) => {
+    if (!activeAccount) return;
+    updateStore((prev) => {
+      const current = prev.accounts[activeAccount.id];
+      if (!current) return prev;
+      return {
+        ...prev,
+        accounts: {
+          ...prev.accounts,
+          [current.id]: updater(current),
+        },
+      };
+    });
+  };
+
   const handleLogout = async () => {
-    if (demoProfile) {
-      try {
-        window.localStorage.removeItem(DEMO_STORAGE_KEY);
-      } catch {
-        // Ignorar errores de almacenamiento
-      }
-      setDemoProfile(null);
+    if (activeAccount) {
+      updateStore((prev) => ({
+        ...prev,
+        activeAccountId: null,
+      }));
+      toast.success("Sesión cerrada. Tu cuenta queda guardada para cuando vuelvas.");
       return;
     }
     await logout();
   };
 
-  if (loading && !demoProfile) return <LoadingScreen label="Preparando tu espacio de exploración…"/>;
-  if (demoProfile) {
-    return <Dashboard profile={demoProfile} logout={handleLogout} demoMode onDemoProfileChange={setDemoProfile} />;
+  if (loading && !activeAccount) return <LoadingScreen label="Preparando tu espacio de exploración…"/>;
+
+  if (activeAccount) {
+    return (
+      <Dashboard
+        profile={activeAccount.profile}
+        activities={activeAccount.activities}
+        logout={handleLogout}
+        demoMode
+        onUpdateLocalAccount={handleUpdateActiveAccount}
+      />
+    );
   }
-  if (!user) return <WelcomeView onLogin={login}/>;
+
+  if (!user) {
+    return (
+      <>
+        <WelcomeView onLogin={() => openAuthPortal("login")} />
+        {authModalMode && (
+          <AuthPortalModal
+            accounts={Object.values(authStore.accounts)}
+            initialMode={authModalMode}
+            onClose={() => setAuthModalMode(null)}
+            onLoginExisting={handleLoginExisting}
+            onCreateAccount={handleCreateAccount}
+          />
+        )}
+      </>
+    );
+  }
+
   if (profileQuery.isLoading) return <LoadingScreen label="Cargando tu perfil…"/>;
   const profile = profileQuery.data;
   if (!profile?.onboardingComplete) return <AvatarSetup initialName={user.name || "Explorador"} onSave={async (displayName, avatarKey)=>{try {await saveProfileMutation.mutateAsync({displayName,avatarKey}); await profileQuery.refetch(); toast.success("¡Perfil listo! A explorar.");} catch (error) {toast.error(error instanceof Error?error.message:"No se pudo guardar el perfil.");}}} isSaving={saveProfileMutation.isPending}/>;
