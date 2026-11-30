@@ -1,0 +1,206 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Award, Compass, Footprints, History, LogOut, Menu, PartyPopper, Shield, Sparkles, UserRound, X } from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { startLogin } from "@/const";
+import { trpc } from "@/lib/trpc";
+import AvatarSetup, { avatarOptions } from "../features/AvatarSetup";
+import BusinessView from "../features/BusinessView";
+import ExploreView from "../features/ExploreView";
+import HistoryView from "../features/HistoryView";
+import ProfileView from "../features/ProfileView";
+import RouteView from "../features/RouteView";
+import WelcomeView from "../features/WelcomeView";
+import { getLocalDayKey, missions, specialEventMissions, type Mission } from "../features/missions";
+import MissionCards from "../features/MissionCards";
+import MisionMusical from "../features/MisionMusical";
+import EventQrScanner from "../features/EventQrScanner";
+import { useRouteTracker } from "../features/useRouteTracker";
+import type { RoutePoint } from "../features/geometry";
+import type { ExploraProfile } from "../features/types";
+import { Loader2, QrCode, ShieldCheck } from "lucide-react";
+
+type Tab = "explorar" | "ruta" | "misiones" | "historial" | "perfil" | "planes";
+const CameraCoach = lazy(() => import("../features/CameraCoach"));
+const navItems = [
+  { id: "explorar" as const, label: "Explorar", icon: Compass },
+  { id: "ruta" as const, label: "Ruta Activa", icon: Footprints },
+  { id: "misiones" as const, label: "Misiones", icon: Sparkles },
+  { id: "historial" as const, label: "Historial", icon: History },
+  { id: "perfil" as const, label: "Mi perfil", icon: UserRound },
+  { id: "planes" as const, label: "Membresías", icon: Award },
+];
+
+function LoadingScreen({ label }: { label: string }) {
+  return <main className="ea-page grid min-h-screen place-items-center"><div className="text-center"><Loader2 className="mx-auto animate-spin text-[#21866b]" size={34}/><p className="mt-3 text-sm font-bold text-[#60746a]">{label}</p></div></main>;
+}
+
+const badgeDetails: Record<string, { title: string; message: string; symbol: string }> = {
+  "primer-paso": { title: "Primer paso", message: "¡Tu aventura ya comenzó! Sigue explorando y moviéndote.", symbol: "🌱" },
+  "constancia": { title: "Movimiento constante", message: "Cinco actividades completadas. ¡Tu esfuerzo se nota!", symbol: "⭐" },
+  "racha-3": { title: "Tres días en marcha", message: "Tres días con movimiento: mantén ese gran ritmo.", symbol: "🔥" },
+  "ruta-activa": { title: "Ruta Activa", message: "¡Has recorrido 500 metros corriendo!", symbol: "🏃" },
+  "equilibrio-explorador": { title: "Equilibrio explorador", message: "¡Mantuviste el equilibrio y completaste el reto!", symbol: "🏅" },
+  "evento-10-flexiones-camara": { title: "Desafío del evento", message: "¡Completaste 10 flexiones con cámara y ganaste la insignia especial!", symbol: "💪" },
+};
+
+function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: () => void }) {
+  const badge = badgeDetails[badgeKey] ?? { title: badgeKey, message: "¡Nueva insignia desbloqueada!", symbol: "🏅" };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+  return <div className="ea-modal-backdrop ea-celebration-backdrop" role="presentation" onClick={onClose}>
+    <section className="ea-celebration" role="dialog" aria-modal="true" aria-labelledby="badge-celebration-title" onClick={(event) => event.stopPropagation()}>
+      <button type="button" autoFocus className="ea-celebration-close" onClick={onClose} aria-label="Cerrar celebración"><X size={19} /></button>
+      <div className="ea-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, index) => <i key={index} style={{ "--confetti-index": index, "--confetti-x": `${(index - 8.5) * 18}px`, "--confetti-y": `${-(25 + (index % 5) * 21)}px`, "--confetti-rotate": `${index * 47}deg`, "--confetti-delay": `${index * 18}ms` } as React.CSSProperties} />)}</div>
+      <span className="ea-celebration-kicker"><PartyPopper size={16} /> ¡Logro desbloqueado!</span>
+      <div className="ea-celebration-medal" aria-hidden="true"><span>{badge.symbol}</span></div>
+      <h2 id="badge-celebration-title" className="font-display text-3xl font-black text-[#194b3c]">{badge.title}</h2>
+      <p className="mt-2 max-w-sm text-sm leading-6 text-[#62756a]">{badge.message}</p>
+      <button type="button" className="ea-button ea-button-primary mt-6" onClick={onClose}>¡Seguir explorando!</button>
+    </section>
+  </div>;
+}
+
+function QRDemo({ mission, onContinue, onClose }: { mission: Mission; onContinue: () => void; onClose: () => void }) {
+  const cells = [1,1,1,1,1,0,1,0,1, 1,0,0,0,1,1,0,1,0, 1,0,1,0,1,0,1,0,1, 1,0,0,1,0,1,1,0,0, 1,1,1,1,0,0,1,1,0, 0,1,0,1,1,0,0,1,1, 1,0,1,0,1,1,1,0,0, 0,1,0,1,0,1,0,1,1, 1,1,0,0,1,0,1,1,0];
+  return <div className="ea-modal-backdrop" role="presentation" onClick={onClose}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qr-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Código ilustrativo</span><h2 id="qr-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{mission.title}</h2></div><button className="ea-button ea-button-soft" onClick={onClose} type="button">Cerrar</button></div><div className="mx-auto my-5 grid aspect-square w-44 grid-cols-9 gap-1 rounded-xl border-8 border-white bg-white p-1 shadow" aria-label="Código QR de demostración no funcional">{cells.map((cell,index)=><span key={index} className={cell ? "rounded-[2px] bg-[#194b3c]" : "bg-white"}/>)}</div><div className="rounded-xl bg-[#fff5df] p-3 text-sm leading-5 text-[#795a33]">Este QR no se puede escanear ni activa una zona real. Úsalo para mostrar cómo se vería la función; puedes continuar con el reto de muestra.</div><button type="button" className="ea-button ea-button-primary mt-4 w-full" onClick={onContinue}><QrCode size={16}/> Continuar con el reto</button></section></div>;
+}
+
+function Dashboard({ profile, logout, initialTab = "explorar" }: { profile: ExploraProfile; logout: () => Promise<void>; initialTab?: Tab }) {
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const [editProfile, setEditProfile] = useState(false);
+  const [cameraMission, setCameraMission] = useState<Mission | null>(null);
+  const [manualMission, setManualMission] = useState<Mission | null>(null);
+  const [qrMission, setQrMission] = useState<Mission | null>(null);
+  const [musicMission, setMusicMission] = useState<Mission | null>(null);
+  const [eventScannerOpen, setEventScannerOpen] = useState(false);
+  const [location, setLocation] = useState<RoutePoint | null>(null);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("");
+  const [missionStart, setMissionStart] = useState(0);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [celebrationBadges, setCelebrationBadges] = useState<string[]>([]);
+  const tracker = useRouteTracker();
+  const utils = trpc.useUtils();
+  const activitiesQuery = trpc.explora.activities.useQuery();
+  const saveProfileMutation = trpc.explora.saveProfile.useMutation();
+  const completeMutation = trpc.explora.completeActivity.useMutation();
+  const activities = activitiesQuery.data ?? [];
+  const todayKey = getLocalDayKey();
+  const completedTitles = useMemo(() => new Set(activities.filter((activity) => activity.activityType === "mission" && getLocalDayKey(new Date(activity.createdAt)) === todayKey).map((activity) => activity.title)), [activities, todayKey]);
+  const selectedAvatar = avatarOptions.find(a=>a.id===profile.avatarKey) ?? avatarOptions[0];
+
+  const updateProfile = async (displayName: string, avatarKey: "explorer1" | "explorer2" | "explorer3") => {
+    try {
+      await saveProfileMutation.mutateAsync({ displayName, avatarKey });
+      await utils.explora.profile.invalidate();
+      setEditProfile(false);
+      toast.success("Perfil actualizado.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo guardar el perfil.");
+    }
+  };
+
+  const completeActivity = async (payload: { activityType: "mission" | "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) => {
+    const result = await completeMutation.mutateAsync(payload);
+    await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
+    if (result.earnedBadges.length) {
+      const priorityBadge = payload.activityType === "mission" && ["Equilibrio explorador", "10 flexiones con cámara"].includes(payload.title) ? (payload.title === "10 flexiones con cámara" ? "evento-10-flexiones-camara" : "equilibrio-explorador") : null;
+      const orderedBadges = [...result.earnedBadges];
+      if (priorityBadge) orderedBadges.sort((left, right) => Number(right === priorityBadge) - Number(left === priorityBadge));
+      setCelebrationBadges(orderedBadges);
+    }
+    else toast.success(`Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`);
+  };
+
+  const startMission = (mission: Mission) => {
+    setMissionStart(Date.now());
+    if (mission.music) setMusicMission(mission);
+    else if (mission.qr) setQrMission(mission);
+    else if (mission.camera) setCameraMission(mission);
+    else setManualMission(mission);
+  };
+  const completeMission = async (mission: Mission) => {
+    try {
+      await completeActivity({ activityType: "mission", title: mission.title, durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)), route: [] });
+      setCameraMission(null); setManualMission(null); setQrMission(null); setMusicMission(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo completar la misión.");
+    }
+  };
+
+  const handleEventCode = (rawValue: string) => {
+    try {
+      const url = new URL(rawValue, window.location.origin);
+      const embeddedCode = rawValue.match(/(?:event|evento)[=:\/]([a-z0-9-]+)/i)?.[1];
+      const eventCode = url.searchParams.get("event") ?? url.searchParams.get("evento") ?? embeddedCode ?? rawValue;
+      const specialMission = specialEventMissions.find((mission) => mission.eventCode === eventCode || mission.id === eventCode);
+      if (specialMission) {
+        setEventScannerOpen(false);
+        startMission(specialMission);
+        toast.success("Misión especial desbloqueada: 10 flexiones con cámara.");
+      } else if (eventCode === "baile-zamba") {
+        setEventScannerOpen(false);
+        toast.success("Evento reconocido: Baile de la Zamba. Aún no está habilitado para iniciar.");
+      } else {
+        toast.error("El QR no corresponde a un evento de ExploraActiva.");
+      }
+    } catch {
+      toast.error("No se pudo leer la información del evento.");
+    }
+  };
+
+  useEffect(() => {
+    const eventCode = new URLSearchParams(window.location.search).get("event");
+    if (eventCode) handleEventCode(`${window.location.origin}/?event=${encodeURIComponent(eventCode)}`);
+  }, []);
+
+  const locate = () => {
+    if (!navigator.geolocation) { setLocationMessage("Este navegador no ofrece ubicación. Puedes seguir usando la zona demostrativa."); return; }
+    setLocationLoading(true); setLocationMessage("Solicitando ubicación desde el navegador…");
+    navigator.geolocation.getCurrentPosition((pos)=>{ setLocation({lat:pos.coords.latitude,lng:pos.coords.longitude}); setLocationLoading(false); setLocationMessage("Ubicación recibida. Los marcadores son misiones ficticias alrededor de tu posición; no son lugares verificados."); }, (err)=>{ setLocationLoading(false); setLocationMessage(err.code === err.PERMISSION_DENIED ? "No se concedió el permiso. La beta seguirá mostrando una zona de demostración." : "No se pudo obtener una ubicación precisa. Puedes usar la zona de demostración."); }, { enableHighAccuracy:true, timeout:12000, maximumAge:30000 });
+  };
+
+  const onSaveRun = async (data: { activityType: "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) => completeActivity({ ...data, route: data.route });
+  const activeTab = navItems.find(item=>item.id===tab)!;
+  const renderView = () => {
+    if (editProfile) return <AvatarSetup initialName={profile.displayName} initialAvatar={profile.avatarKey} onSave={updateProfile} isSaving={saveProfileMutation.isPending} mode="profile" onCancel={()=>setEditProfile(false)}/>;
+    if (tab === "explorar") return <ExploreView center={location} locationLoading={locationLoading} locationMessage={locationMessage} onLocate={locate} completedTitles={completedTitles} onStartMission={startMission} onScanEvent={()=>setEventScannerOpen(true)}/>;
+    if (tab === "ruta") return <RouteView tracker={tracker} onSave={onSaveRun}/>;
+    if (tab === "misiones") return <div className="space-y-4"><header><span className="ea-kicker">Retos a tu ritmo</span><h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">Catálogo de misiones</h1><p className="mt-2 text-sm text-[#75847b]">Las misiones se reinician cada día: puedes volver a completarlas mañana.</p></header><MissionCards missions={missions} completedTitles={completedTitles} onStart={startMission}/></div>;
+    if (tab === "historial") return activitiesQuery.isLoading ? <LoadingScreen label="Cargando historial…"/> : <HistoryView activities={activities}/>;
+    if (tab === "perfil") return <ProfileView profile={profile} activities={activities} onEdit={()=>setEditProfile(true)}/>;
+    return <BusinessView/>;
+  };
+
+  const changeTab = (next: Tab) => { setTab(next); setEditProfile(false); setMobileMenuOpen(false); };
+  return <div className="ea-shell">
+    <aside className="ea-sidebar"><div className="ea-brand"><span className="ea-brand-mark"><Footprints size={21}/></span><span className="ea-brand-name">ExploraActiva</span></div><nav className="ea-nav" aria-label="Navegación principal">{navItems.map(({id,label,icon:Icon})=><button key={id} type="button" className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} title={label}><Icon size={19}/><span className="ea-nav-label">{label}</span></button>)}</nav><div className="mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a] ea-sidebar-note"><Shield size={15} className="mb-1 text-[#21866b]"/>Beta experimental. Cuida tu privacidad y muévete en lugares seguros.</div></aside>
+    <main className="ea-main"><div className="ea-content"><header className="ea-topbar"><div className="flex items-center gap-3"><button className="ea-button ea-button-soft !p-2 sm:hidden" type="button" onClick={()=>setMobileMenuOpen(v=>!v)} aria-label="Abrir menú"><Menu size={19}/></button><div><div className="ea-kicker">{activeTab.label}</div><div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div></div></div><div className="flex items-center gap-2"><button type="button" onClick={()=>changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil"><img src={selectedAvatar.src} alt="" className="ea-avatar-mini"/></button><button type="button" className="ea-button ea-button-soft !px-3 !py-2 text-xs" onClick={()=>void logout()}><LogOut size={15}/><span className="hidden sm:inline">Salir</span></button></div></header>
+      {mobileMenuOpen && <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">{navItems.map(({id,label,icon:Icon})=><button key={id} className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${tab===id?"ea-button-primary":"ea-button-soft"}`} onClick={()=>changeTab(id)}><Icon size={15}/>{label}</button>)}</div>}
+      <div className="ea-view-enter">{renderView()}</div></div></main>
+    <nav className="ea-pill-nav" aria-label="Navegación móvil">{navItems.slice(0,5).map(({id,label,icon:Icon})=><button key={id} className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} type="button"><Icon size={19}/><span>{label.replace("Mi ","")}</span></button>)}</nav>
+    {manualMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setManualMission(null)}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="mission-modal-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Reto en curso</span><h2 id="mission-modal-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{manualMission.title}</h2></div><button className="ea-button ea-button-soft" type="button" onClick={()=>setManualMission(null)}>Cerrar</button></div><p className="mt-4 text-sm leading-6 text-[#66786e]">{manualMission.description}</p><div className="mt-4 rounded-xl bg-[#fff5df] p-3 text-xs leading-5 text-[#795a33]">Elige un lugar despejado y adapta el movimiento a tu comodidad. Este prototipo no verifica técnica ni seguridad.</div><button type="button" className="ea-button ea-button-primary mt-5 w-full" onClick={()=>void completeMission(manualMission)} disabled={completeMutation.isPending}><ShieldCheck size={16}/>{completeMutation.isPending?"Guardando…":"Completar reto manualmente"}</button></section></div>}
+    {qrMission && <QRDemo mission={qrMission} onClose={()=>setQrMission(null)} onContinue={()=>{setQrMission(null);setManualMission(qrMission);setMissionStart(Date.now());}}/>}
+    {cameraMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setCameraMission(null)}><div className="w-full max-w-xl" onClick={e=>e.stopPropagation()}><Suspense fallback={<div className="ea-modal text-center text-sm font-bold text-[#60746a]">Preparando el módulo de cámara…</div>}><CameraCoach initialMode={cameraMission.camera} targetCount={cameraMission.targetCount} targetSeconds={cameraMission.targetSeconds} onComplete={()=>void completeMission(cameraMission)} onCancel={()=>setCameraMission(null)}/></Suspense></div></div>}
+    {musicMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setMusicMission(null)}><MisionMusical mission={musicMission} onComplete={()=>void completeMission(musicMission)} onCancel={()=>setMusicMission(null)}/></div>}
+    {eventScannerOpen && <EventQrScanner onDetected={handleEventCode} onClose={()=>setEventScannerOpen(false)}/>}
+    {celebrationBadges.length > 0 && <BadgeCelebration badgeKey={celebrationBadges[0]} onClose={()=>setCelebrationBadges((current)=>current.slice(1))} />}
+  </div>;
+}
+
+export default function Home() {
+  const { loading, user, logout } = useAuth();
+  const profileQuery = trpc.explora.profile.useQuery(undefined, { enabled: Boolean(user) });
+  const saveProfileMutation = trpc.explora.saveProfile.useMutation();
+  const login = () => { try { startLogin(); } catch (error) { toast.error(error instanceof Error ? error.message : "No se pudo iniciar sesión."); } };
+  if (loading) return <LoadingScreen label="Preparando tu espacio de exploración…"/>;
+  if (!user) return <WelcomeView onLogin={login}/>;
+  if (profileQuery.isLoading) return <LoadingScreen label="Cargando tu perfil…"/>;
+  const profile = profileQuery.data;
+  if (!profile?.onboardingComplete) return <AvatarSetup initialName={user.name || "Explorador"} onSave={async (displayName, avatarKey)=>{try {await saveProfileMutation.mutateAsync({displayName,avatarKey}); await profileQuery.refetch(); toast.success("¡Perfil listo! A explorar.");} catch (error) {toast.error(error instanceof Error?error.message:"No se pudo guardar el perfil.");}}} isSaving={saveProfileMutation.isPending}/>;
+  return <Dashboard profile={profile} logout={logout} />;
+}
