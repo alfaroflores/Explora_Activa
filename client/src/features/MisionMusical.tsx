@@ -10,23 +10,23 @@ type PistaMusical = {
 const pistasMusicales: PistaMusical[] = [
   {
     id: "2osdnFgcL1o",
-    enlace: "https://www.youtube.com/watch?v=2osdnFgcL1o&list=RD2osdnFgcL1o&start_radio=1",
+    enlace: "https://www.youtube.com/watch?v=2osdnFgcL1o",
   },
   {
     id: "meV48Ypy0Xs",
-    enlace: "https://www.youtube.com/watch?v=meV48Ypy0Xs&list=RDmeV48Ypy0Xs&start_radio=1",
+    enlace: "https://www.youtube.com/watch?v=meV48Ypy0Xs",
   },
   {
     id: "8HpG0l9cLos",
-    enlace: "https://www.youtube.com/watch?v=8HpG0l9cLos&list=RD8HpG0l9cLos&start_radio=1",
+    enlace: "https://www.youtube.com/watch?v=8HpG0l9cLos",
   },
   {
     id: "W7G_yhHIGkM",
-    enlace: "https://www.youtube.com/watch?v=W7G_yhHIGkM&list=RDW7G_yhHIGkM&start_radio=1",
+    enlace: "https://www.youtube.com/watch?v=W7G_yhHIGkM",
   },
   {
     id: "DiItGE3eAyQ",
-    enlace: "https://www.youtube.com/watch?v=DiItGE3eAyQ&list=RDDiItGE3eAyQ&start_radio=1",
+    enlace: "https://www.youtube.com/watch?v=DiItGE3eAyQ",
   },
 ];
 
@@ -41,12 +41,12 @@ function extractYouTubeId(rawUrlOrId: string): string {
     const lastPart = parts[parts.length - 1];
     if (lastPart && /^[a-zA-Z0-9_-]{11}$/.test(lastPart)) return lastPart;
   } catch {
-    // Fallback al ID original
+    // Usar valor directo si no es URL
   }
   return trimmed;
 }
 
-const LAST_TRACK_STORAGE_KEY = "explora_activa_last_music_track_v3";
+const LAST_TRACK_STORAGE_KEY = "explora_activa_last_music_track_v4";
 
 function pickRandomTrackIndex(excludeIndex?: number): number {
   if (pistasMusicales.length <= 1) return 0;
@@ -81,8 +81,6 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
   const [remainingSeconds, setRemainingSeconds] = useState(totalSeconds);
   const [trackIndex, setTrackIndex] = useState<number>(() => getInitialUserTrackIndex());
   const [isMoving, setIsMoving] = useState(false);
-  const [cameraStatus, setCameraStatus] = useState<"starting" | "active" | "error">("starting");
-  const [cameraMessage, setCameraMessage] = useState("Iniciando cámara para detectar movimiento…");
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -115,13 +113,7 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
     let cancelled = false;
 
     const startCamera = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        if (!cancelled) {
-          setCameraStatus("error");
-          setCameraMessage("Este navegador no permite acceder a la cámara.");
-        }
-        return;
-      }
+      if (!navigator.mediaDevices?.getUserMedia) return;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } },
@@ -136,13 +128,8 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
-        setCameraStatus("active");
-        setCameraMessage("Cámara lista: muévete en verde para restar segundos; en rojo se detiene.");
       } catch {
-        if (!cancelled) {
-          setCameraStatus("error");
-          setCameraMessage("No se pudo activar la cámara. Permite el acceso para contar el tiempo de baile.");
-        }
+        // Si no se activa cámara, no muestra error bloqueante
       }
     };
 
@@ -183,10 +170,9 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
             Math.abs(frame[i] - prev[i]) +
             Math.abs(frame[i + 1] - prev[i + 1]) +
             Math.abs(frame[i + 2] - prev[i + 2]);
-          if (diff > 54) changedPixels += 1;
+          if (diff > 52) changedPixels += 1;
         }
-        const ratio = changedPixels / totalPixels;
-        setIsMoving(ratio > 0.025);
+        setIsMoving(changedPixels / totalPixels > 0.022);
       } else {
         setIsMoving(false);
       }
@@ -235,9 +221,11 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
         <div className="ea-youtube-frame">
           <iframe
             key={`${embedVideoId}-${trackIndex}`}
-            src={`https://www.youtube.com/embed/${embedVideoId}?autoplay=1&controls=1&rel=0&playsinline=1`}
+            src={`https://www.youtube.com/embed/${embedVideoId}?autoplay=1&controls=1&rel=0&playsinline=1&origin=${encodeURIComponent(
+              window.location.origin
+            )}`}
             title="Reproductor musical de YouTube"
-            allow="autoplay; encrypted-media; picture-in-picture; web-share"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
           />
@@ -266,7 +254,7 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
           </div>
           <div className="absolute bottom-2 left-2.5 right-2.5 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white/95">
             <Video size={13} className="mr-1 inline" />
-            {cameraStatus === "active" ? cameraMessage : cameraMessage}
+            En verde baja el reloj; en rojo se detiene.
           </div>
         </div>
       </div>
@@ -274,7 +262,7 @@ export default function MisionMusical({ mission, onComplete, onCancel }: MisionM
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f0f6e9] p-3">
         <span className="inline-flex items-center gap-2 text-sm font-extrabold text-[#194b3c]">
           <Clock3 size={17} />
-          <span>Tiempo restante (solo corre en verde)</span>
+          <span>Tiempo restante</span>
           <Activity size={16} className={isMoving ? "text-emerald-600" : "text-rose-500"} />
         </span>
         <span
