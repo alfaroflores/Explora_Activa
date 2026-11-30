@@ -54,14 +54,19 @@ export default function ExploreView({
             ¿Qué zona de encuentro tienes cerca?
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Acércate a una zona de encuentro para habilitar su reto con cámara. Si estás lejos, deberás acercarte antes de iniciar.
+            Acércate a una zona de encuentro para habilitar su reto con cámara. Si estás lejos, no podrás iniciar el ejercicio hasta acercarte.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="ea-button ea-button-soft" onClick={onScanEvent}>
             <QrCode size={17} /> Escanear evento
           </button>
-          <button type="button" className="ea-button ea-button-primary" onClick={onLocate} disabled={locationLoading}>
+          <button
+            type="button"
+            className="ea-button ea-button-primary"
+            onClick={onLocate}
+            disabled={locationLoading}
+          >
             <LocateFixed size={17} />
             {locationLoading ? "Buscando…" : center ? "Actualizar ubicación" : "Usar mi ubicación"}
           </button>
@@ -78,14 +83,16 @@ export default function ExploreView({
       <section className="ea-card p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="ea-stat-icon"><MapPinned size={18} /></span>
+            <span className="ea-stat-icon">
+              <MapPinned size={18} />
+            </span>
             <div>
               <h2 className="font-extrabold text-[#194b3c]">
-                {center ? "Zonas de encuentro alrededor de ti" : "Zona de encuentro de muestra"}
+                {center ? "Zonas de encuentro en el mapa" : "Zona de encuentro de muestra"}
               </h2>
               <p className="text-xs text-[#839087]">
                 {center
-                  ? `Radio permitido: ${PROXIMITY_METERS} m · Tu posición: ${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`
+                  ? `Radio permitido: ${PROXIMITY_METERS} m · Posición: ${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`
                   : "Activa el GPS para comprobar si estás cerca o lejos de cada zona de encuentro."}
               </p>
             </div>
@@ -107,7 +114,7 @@ export default function ExploreView({
 
         <div className="mt-3 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3">
           <p className="mb-2.5 text-xs font-bold text-[#194b3c]">
-            Zonas de encuentro disponibles:
+            Zonas de encuentro (validación de distancia: ≤ {PROXIMITY_METERS} m):
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {missions.map((mission, index) => {
@@ -127,10 +134,10 @@ export default function ExploreView({
                     </div>
                     <div className="text-[11px] text-[#75847b]">
                       {dist === null
-                        ? "Activa GPS para ver distancia"
+                        ? "Activa el GPS para medir distancia"
                         : isNear
-                        ? `Cerca (${dist} m) · Listo para iniciar`
-                        : `Lejos (${dist} m · acércate a ≤ ${PROXIMITY_METERS} m)`}
+                        ? `Cerca (${dist} m) · Puedes hacer el reto`
+                        : `Lejos (${dist} m) · No puedes hacer el reto aún`}
                       {done ? " · Completada hoy" : ""}
                     </div>
                   </div>
