@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { Award, Compass, Footprints, History, LogOut, Menu, PartyPopper, Shield, Sparkles, UserRound, X } from "lucide-react";
+import { Award, Compass, Footprints, History, LogOut, Menu, MessageSquare, PartyPopper, Play, Shield, Sparkles, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
@@ -18,21 +18,38 @@ import EventQrScanner from "../features/EventQrScanner";
 import { useRouteTracker } from "../features/useRouteTracker";
 import type { RoutePoint } from "../features/geometry";
 import type { ExploraProfile } from "../features/types";
-import { Loader2, QrCode, ShieldCheck } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 type Tab = "explorar" | "ruta" | "misiones" | "historial" | "perfil" | "planes";
 type AvatarKey = "explorer1" | "explorer2" | "explorer3";
+
+interface EventComment {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+}
 
 interface StoredAccount {
   id: string;
   email: string;
   profile: ExploraProfile;
   activities: any[];
+  eventComments?: Record<string, EventComment[]>;
 }
 
 interface LocalAuthStore {
   activeAccountId: string | null;
   accounts: Record<string, StoredAccount>;
+}
+
+export interface ActiveEventSession {
+  eventCode: string;
+  title: string;
+  subtitle: string;
+  kind: "baile" | "flexiones";
+  mission?: Mission;
+  started: boolean;
 }
 
 const CameraCoach = lazy(() => import("../features/CameraCoach"));
@@ -65,7 +82,7 @@ function saveAuthStore(store: LocalAuthStore) {
   try {
     window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(store));
   } catch {
-    // Ignorar errores de almacenamiento en modo privado
+    // Ignorar errores de almacenamiento
   }
 }
 
@@ -89,6 +106,7 @@ function buildNewAccount(displayName: string, email: string, avatarKey: AvatarKe
     email: cleanEmail,
     profile,
     activities: [],
+    eventComments: {},
   };
 }
 
@@ -131,13 +149,7 @@ function AuthPortalModal({
 
   return (
     <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
-      <section
-        className="ea-modal max-w-lg"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="ea-kicker">Cuenta de ExploraActiva</span>
@@ -151,18 +163,10 @@ function AuthPortalModal({
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-[#f0f5e9] p-1">
-          <button
-            type="button"
-            className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "login" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`}
-            onClick={() => setMode("login")}
-          >
+          <button type="button" className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "login" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`} onClick={() => setMode("login")}>
             Iniciar sesión
           </button>
-          <button
-            type="button"
-            className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "register" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`}
-            onClick={() => setMode("register")}
-          >
+          <button type="button" className={`ea-button !rounded-xl !py-2 text-xs font-bold ${mode === "register" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"}`} onClick={() => setMode("register")}>
             Crear cuenta
           </button>
         </div>
@@ -171,9 +175,7 @@ function AuthPortalModal({
           <form onSubmit={handleLoginSubmit} className="mt-5 space-y-4">
             {accounts.length > 0 ? (
               <div className="space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
-                  Cuentas guardadas en este navegador
-                </label>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Cuentas guardadas en este navegador</label>
                 <div className="space-y-2">
                   {accounts.map((acc) => {
                     const av = avatarOptions.find((a) => a.id === acc.profile.avatarKey) ?? avatarOptions[0];
@@ -184,9 +186,7 @@ function AuthPortalModal({
                         key={acc.id}
                         type="button"
                         onClick={() => setSelectedAccountId(acc.id)}
-                        className={`flex w-full items-center justify-between rounded-2xl border p-3 text-left transition ${
-                          active ? "border-[#21866b] bg-[#f0f5e9]" : "border-[#e6e9df] bg-white hover:bg-[#fafcf7]"
-                        }`}
+                        className={`flex w-full items-center justify-between rounded-2xl border p-3 text-left transition ${active ? "border-[#21866b] bg-[#f0f5e9]" : "border-[#e6e9df] bg-white hover:bg-[#fafcf7]"}`}
                       >
                         <div className="flex items-center gap-3">
                           <img src={avSrc} alt={acc.profile.displayName} className="h-10 w-10 rounded-full object-cover" />
@@ -195,9 +195,7 @@ function AuthPortalModal({
                             <div className="text-xs text-[#60746a]">{acc.email}</div>
                           </div>
                         </div>
-                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#21866b]">
-                          {Number((acc.profile as any).points ?? 0)} pts
-                        </span>
+                        <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#21866b]">{Number((acc.profile as any).points ?? 0)} pts</span>
                       </button>
                     );
                   })}
@@ -208,61 +206,28 @@ function AuthPortalModal({
                 Aún no hay cuentas guardadas en este dispositivo. Cambia a <strong>Crear cuenta</strong> para registrar tu perfil.
               </div>
             )}
-
-            <button
-              type="submit"
-              disabled={accounts.length === 0}
-              className="ea-button ea-button-primary w-full disabled:opacity-50"
-            >
+            <button type="submit" disabled={accounts.length === 0} className="ea-button ea-button-primary w-full disabled:opacity-50">
               Entrar a mi cuenta
             </button>
           </form>
         ) : (
           <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
-                Nombre o apodo
-              </label>
-              <input
-                type="text"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Ej. Valeria"
-                className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]"
-              />
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Nombre o apodo</label>
+              <input type="text" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Ej. Valeria" className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]" />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
-                Correo (opcional para identificar tu cuenta)
-              </label>
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu.correo@ejemplo.com"
-                className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]"
-              />
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Correo (opcional)</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tu.correo@ejemplo.com" className="mt-1.5 w-full rounded-xl border border-[#d6ddd0] bg-white px-3.5 py-2.5 text-sm text-[#194b3c] outline-none focus:border-[#21866b]" />
             </div>
-
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
-                Elige tu avatar
-              </label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Elige tu avatar</label>
               <div className="mt-2 grid grid-cols-3 gap-2.5">
                 {avatarOptions.map((option) => {
                   const src = option.src.startsWith("/") ? `${import.meta.env.BASE_URL}${option.src.slice(1)}` : option.src;
                   const isSelected = avatarKey === option.id;
                   return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => setAvatarKey(option.id as AvatarKey)}
-                      className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-xs font-bold transition ${
-                        isSelected ? "border-[#21866b] bg-[#f0f5e9] text-[#194b3c]" : "border-[#e6e9df] bg-white text-[#60746a]"
-                      }`}
-                    >
+                    <button key={option.id} type="button" onClick={() => setAvatarKey(option.id as AvatarKey)} className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 text-xs font-bold transition ${isSelected ? "border-[#21866b] bg-[#f0f5e9] text-[#194b3c]" : "border-[#e6e9df] bg-white text-[#60746a]"}`}>
                       <img src={src} alt={option.label} className="h-12 w-12 rounded-full object-cover" />
                       <span>{option.label}</span>
                     </button>
@@ -270,12 +235,98 @@ function AuthPortalModal({
                 })}
               </div>
             </div>
-
             <button type="submit" className="ea-button ea-button-primary w-full">
               Crear y guardar cuenta
             </button>
           </form>
         )}
+      </section>
+    </div>
+  );
+}
+
+function EventDirectModal({
+  session,
+  comments,
+  onAddComment,
+  onStartNow,
+  onClose,
+}: {
+  session: ActiveEventSession;
+  comments: EventComment[];
+  onAddComment: (text: string) => void;
+  onStartNow: () => void;
+  onClose: () => void;
+}) {
+  const [commentText, setCommentText] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+    onAddComment(commentText.trim());
+    setCommentText("");
+  };
+
+  return (
+    <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+      <section className="ea-modal max-w-xl" role="dialog" aria-modal="true" aria-labelledby="event-direct-title" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-start justify-between gap-3">
+          <div>
+            <span className="ea-kicker">Evento reconocido · {session.kind === "baile" ? "Solo Baile" : "Solo Flexiones"}</span>
+            <h2 id="event-direct-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+              {session.title}
+            </h2>
+            <p className="mt-1 text-sm text-[#66786e]">{session.subtitle}</p>
+          </div>
+          <button type="button" className="ea-button ea-button-soft !p-2" onClick={onClose} aria-label="Cerrar evento">
+            <X size={18} />
+          </button>
+        </header>
+
+        <div className="mt-5 flex flex-wrap gap-3">
+          <button type="button" className="ea-button ea-button-primary flex-1" onClick={onStartNow}>
+            <Play size={16} /> Iniciar evento
+          </button>
+          <button type="button" className="ea-button ea-button-soft" onClick={onClose}>
+            Volver
+          </button>
+        </div>
+
+        <div className="mt-6 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-4">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#194b3c]">
+            <MessageSquare size={15} className="text-[#21866b]" />
+            <span>Comentarios del evento ({comments.length})</span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-3 flex gap-2">
+            <input
+              type="text"
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="Escribe un comentario sobre este evento..."
+              className="w-full rounded-xl border border-[#d6ddd0] bg-white px-3 py-2 text-xs text-[#194b3c] outline-none focus:border-[#21866b]"
+            />
+            <button type="submit" className="ea-button ea-button-primary shrink-0 !px-3.5 !py-2 text-xs">
+              Comentar
+            </button>
+          </form>
+
+          <div className="mt-3 max-h-44 space-y-2 overflow-y-auto">
+            {comments.length === 0 ? (
+              <p className="text-xs text-[#75847b]">Aún no hay comentarios en este evento. ¡Sé el primero en comentar!</p>
+            ) : (
+              comments.map((item) => (
+                <div key={item.id} className="rounded-xl border border-[#e6e9df] bg-white p-2.5 text-xs">
+                  <div className="flex items-center justify-between font-bold text-[#194b3c]">
+                    <span>{item.author}</span>
+                    <span className="text-[11px] font-normal text-[#839087]">{item.createdAt}</span>
+                  </div>
+                  <p className="mt-1 text-[#53685b]">{item.text}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );
@@ -290,7 +341,6 @@ const badgeDetails: Record<string, { title: string; message: string; symbol: str
   "constancia": { title: "Movimiento constante", message: "Cinco actividades completadas. ¡Tu esfuerzo se nota!", symbol: "⭐" },
   "racha-3": { title: "Tres días en marcha", message: "Tres días con movimiento: mantén ese gran ritmo.", symbol: "🔥" },
   "ruta-activa": { title: "Ruta Activa", message: "¡Has recorrido 500 metros corriendo!", symbol: "🏃" },
-  "equilibrio-explorador": { title: "Equilibrio explorador", message: "¡Mantuviste el equilibrio y completaste el reto!", symbol: "🏅" },
   "evento-10-flexiones-camara": { title: "Desafío del evento", message: "¡Completaste 10 flexiones con cámara y ganaste la insignia especial!", symbol: "💪" },
 };
 
@@ -314,14 +364,10 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
   </div>;
 }
 
-function QRDemo({ mission, onContinue, onClose }: { mission: Mission; onContinue: () => void; onClose: () => void }) {
-  const cells = [1,1,1,1,1,0,1,0,1, 1,0,0,0,1,1,0,1,0, 1,0,1,0,1,0,1,0,1, 1,0,0,1,0,1,1,0,0, 1,1,1,1,0,0,1,1,0, 0,1,0,1,1,0,0,1,1, 1,0,1,0,1,1,1,0,0, 0,1,0,1,0,1,0,1,1, 1,1,0,0,1,0,1,1,0];
-  return <div className="ea-modal-backdrop" role="presentation" onClick={onClose}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="qr-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Código ilustrativo</span><h2 id="qr-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{mission.title}</h2></div><button className="ea-button ea-button-soft" onClick={onClose} type="button">Cerrar</button></div><div className="mx-auto my-5 grid aspect-square w-44 grid-cols-9 gap-1 rounded-xl border-8 border-white bg-white p-1 shadow" aria-label="Código QR de demostración no funcional">{cells.map((cell,index)=><span key={index} className={cell ? "rounded-[2px] bg-[#194b3c]" : "bg-white"}/>)}</div><div className="rounded-xl bg-[#fff5df] p-3 text-sm leading-5 text-[#795a33]">Este QR no se puede escanear ni activa una zona real. Úsalo para mostrar cómo se vería la función; puedes continuar con el reto de muestra.</div><button type="button" className="ea-button ea-button-primary mt-4 w-full" onClick={onContinue}><QrCode size={16}/> Continuar con el reto</button></section></div>;
-}
-
 function Dashboard({
   profile,
   activities: initialActivities,
+  eventComments = {},
   logout,
   initialTab = "explorar",
   demoMode = false,
@@ -329,6 +375,7 @@ function Dashboard({
 }: {
   profile: ExploraProfile;
   activities?: any[];
+  eventComments?: Record<string, EventComment[]>;
   logout: () => Promise<void>;
   initialTab?: Tab;
   demoMode?: boolean;
@@ -337,10 +384,9 @@ function Dashboard({
   const [tab, setTab] = useState<Tab>(initialTab);
   const [editProfile, setEditProfile] = useState(false);
   const [cameraMission, setCameraMission] = useState<Mission | null>(null);
-  const [manualMission, setManualMission] = useState<Mission | null>(null);
-  const [qrMission, setQrMission] = useState<Mission | null>(null);
   const [musicMission, setMusicMission] = useState<Mission | null>(null);
   const [eventScannerOpen, setEventScannerOpen] = useState(false);
+  const [activeEventSession, setActiveEventSession] = useState<ActiveEventSession | null>(null);
   const [location, setLocation] = useState<RoutePoint | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
@@ -362,11 +408,7 @@ function Dashboard({
     if (demoMode) {
       onUpdateLocalAccount?.((acc) => ({
         ...acc,
-        profile: {
-          ...acc.profile,
-          displayName,
-          avatarKey,
-        },
+        profile: { ...acc.profile, displayName, avatarKey },
       }));
       setEditProfile(false);
       toast.success("Perfil actualizado y guardado.");
@@ -386,7 +428,9 @@ function Dashboard({
     if (demoMode) {
       const earnedBadges: string[] = [];
       if (activities.length === 0) earnedBadges.push("primer-paso");
-      if (payload.activityType === "mission" && payload.title === "10 flexiones con cámara") earnedBadges.push("evento-10-flexiones-camara");
+      if (payload.activityType === "mission" && payload.title.toLowerCase().includes("flexion")) {
+        earnedBadges.push("evento-10-flexiones-camara");
+      }
       const nextActivity = {
         id: Date.now(),
         activityType: payload.activityType,
@@ -415,25 +459,32 @@ function Dashboard({
     const result = await completeMutation.mutateAsync(payload);
     await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
     if (result.earnedBadges.length) {
-      const priorityBadge = payload.activityType === "mission" && ["Equilibrio explorador", "10 flexiones con cámara"].includes(payload.title) ? (payload.title === "10 flexiones con cámara" ? "evento-10-flexiones-camara" : "equilibrio-explorador") : null;
-      const orderedBadges = [...result.earnedBadges];
-      if (priorityBadge) orderedBadges.sort((left, right) => Number(right === priorityBadge) - Number(left === priorityBadge));
-      setCelebrationBadges(orderedBadges);
+      setCelebrationBadges(result.earnedBadges);
+    } else {
+      toast.success(`Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`);
     }
-    else toast.success(`Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`);
   };
 
+  // Solo cámara o misión musical; sin completado manual
   const startMission = (mission: Mission) => {
     setMissionStart(Date.now());
-    if (mission.music) setMusicMission(mission);
-    else if (mission.qr) setQrMission(mission);
-    else if (mission.camera) setCameraMission(mission);
-    else setManualMission(mission);
+    if (mission.music) {
+      setMusicMission(mission);
+      return;
+    }
+    setCameraMission(mission);
   };
+
   const completeMission = async (mission: Mission) => {
     try {
-      await completeActivity({ activityType: "mission", title: mission.title, durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)), route: [] });
-      setCameraMission(null); setManualMission(null); setQrMission(null); setMusicMission(null);
+      await completeActivity({
+        activityType: "mission",
+        title: mission.title,
+        durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)),
+        route: [],
+      });
+      setCameraMission(null);
+      setMusicMission(null);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "No se pudo completar la misión.");
     }
@@ -443,20 +494,86 @@ function Dashboard({
     try {
       const url = new URL(rawValue, window.location.origin);
       const embeddedCode = rawValue.match(/(?:event|evento)[=:\/]([a-z0-9-]+)/i)?.[1];
-      const eventCode = url.searchParams.get("event") ?? url.searchParams.get("evento") ?? embeddedCode ?? rawValue;
-      const specialMission = specialEventMissions.find((mission) => mission.eventCode === eventCode || mission.id === eventCode);
-      if (specialMission) {
-        setEventScannerOpen(false);
-        startMission(specialMission);
-        toast.success("Misión especial desbloqueada: 10 flexiones con cámara.");
-      } else if (eventCode === "baile-zamba") {
-        setEventScannerOpen(false);
-        toast.success("Evento reconocido: Baile de la Zamba. Aún no está habilitado para iniciar.");
-      } else {
-        toast.error("El QR no corresponde a un evento de ExploraActiva.");
+      const eventCode = (url.searchParams.get("event") ?? url.searchParams.get("evento") ?? embeddedCode ?? rawValue).trim().toLowerCase();
+
+      setEventScannerOpen(false);
+
+      if (eventCode === "baile" || eventCode === "baile-zamba" || eventCode === "solo-baile") {
+        const danceMission = missions.find((m) => m.music) ?? {
+          id: "evento-solo-baile",
+          title: "Evento: Solo Baile",
+          description: "Muévete al ritmo de la música en la zona del evento.",
+          music: true,
+          targetSeconds: 120,
+        } as unknown as Mission;
+        setActiveEventSession({
+          eventCode: "baile-zamba",
+          title: "Evento: Solo Baile",
+          subtitle: "QR exclusivo de baile. Pulsa Iniciar evento para comenzar o deja un comentario.",
+          kind: "baile",
+          mission: danceMission,
+          started: false,
+        });
+        toast.success("QR de baile reconocido.");
+        return;
       }
+
+      if (eventCode === "flexiones" || eventCode === "10-flexiones-camara" || eventCode === "solo-flexiones") {
+        const pushupMission = specialEventMissions.find((m) => m.eventCode === "10-flexiones-camara" || m.id === "10-flexiones-camara") ?? ({
+          id: "10-flexiones-camara",
+          eventCode: "10-flexiones-camara",
+          title: "Evento: 10 flexiones con cámara",
+          description: "Realiza 10 flexiones enfocándote con la cámara.",
+          camera: "pushups",
+          targetCount: 10,
+        } as unknown as Mission);
+        setActiveEventSession({
+          eventCode: "10-flexiones-camara",
+          title: "Evento: 10 flexiones con cámara",
+          subtitle: "QR exclusivo de flexiones. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
+          kind: "flexiones",
+          mission: pushupMission,
+          started: false,
+        });
+        toast.success("QR de flexiones reconocido.");
+        return;
+      }
+
+      toast.error("El QR no corresponde a un evento válido (usa el QR de baile o el de flexiones).");
     } catch {
       toast.error("No se pudo leer la información del evento.");
+    }
+  };
+
+  const handleAddEventComment = (text: string) => {
+    if (!activeEventSession) return;
+    const newComment: EventComment = {
+      id: `cmt_${Date.now()}`,
+      author: profile.displayName || "Explorador",
+      text,
+      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    if (demoMode) {
+      onUpdateLocalAccount?.((acc) => {
+        const existing = acc.eventComments?.[activeEventSession.eventCode] ?? [];
+        return {
+          ...acc,
+          eventComments: {
+            ...(acc.eventComments ?? {}),
+            [activeEventSession.eventCode]: [newComment, ...existing],
+          },
+        };
+      });
+    }
+    toast.success("Comentario publicado en el evento.");
+  };
+
+  const handleStartDirectEvent = () => {
+    if (!activeEventSession) return;
+    const targetMission = activeEventSession.mission;
+    setActiveEventSession(null);
+    if (targetMission) {
+      startMission(targetMission);
     }
   };
 
@@ -466,37 +583,138 @@ function Dashboard({
   }, []);
 
   const locate = () => {
-    if (!navigator.geolocation) { setLocationMessage("Este navegador no ofrece ubicación. Puedes seguir usando la zona demostrativa."); return; }
-    setLocationLoading(true); setLocationMessage("Solicitando ubicación desde el navegador…");
-    navigator.geolocation.getCurrentPosition((pos)=>{ setLocation({lat:pos.coords.latitude,lng:pos.coords.longitude}); setLocationLoading(false); setLocationMessage("Ubicación recibida. Los marcadores son misiones ficticias alrededor de tu posición; no son lugares verificados."); }, (err)=>{ setLocationLoading(false); setLocationMessage(err.code === err.PERMISSION_DENIED ? "No se concedió el permiso. La beta seguirá mostrando una zona de demostración." : "No se pudo obtener una ubicación precisa. Puedes usar la zona de demostración."); }, { enableHighAccuracy:true, timeout:12000, maximumAge:30000 });
+    if (!navigator.geolocation) {
+      setLocationMessage("Este navegador no ofrece ubicación GPS.");
+      return;
+    }
+    setLocationLoading(true);
+    setLocationMessage("Solicitando ubicación GPS desde el navegador…");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocationLoading(false);
+        setLocationMessage("Ubicación GPS actualizada. Acércate a una zona de encuentro para habilitar su reto.");
+      },
+      (err) => {
+        setLocationLoading(false);
+        setLocationMessage(
+          err.code === err.PERMISSION_DENIED
+            ? "Permiso de ubicación denegado. Activa el GPS para verificar si estás cerca de una zona de encuentro."
+            : "No se pudo obtener una ubicación precisa."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+    );
   };
 
-  const onSaveRun = async (data: { activityType: "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) => completeActivity({ ...data, route: data.route });
-  const activeTab = navItems.find(item=>item.id===tab)!;
+  const onSaveRun = async (data: { activityType: "walking" | "running"; title: string; durationSeconds: number; route: RoutePoint[] }) =>
+    completeActivity({ ...data, route: data.route });
+
+  const activeTab = navItems.find(item => item.id === tab)!;
   const renderView = () => {
-    if (editProfile) return <AvatarSetup initialName={profile.displayName} initialAvatar={profile.avatarKey} onSave={updateProfile} isSaving={saveProfileMutation.isPending} mode="profile" onCancel={()=>setEditProfile(false)}/>;
-    if (tab === "explorar") return <ExploreView center={location} locationLoading={locationLoading} locationMessage={locationMessage} onLocate={locate} completedTitles={completedTitles} onStartMission={startMission} onScanEvent={()=>setEventScannerOpen(true)}/>;
-    if (tab === "ruta") return <RouteView tracker={tracker} onSave={onSaveRun}/>;
-    if (tab === "misiones") return <div className="space-y-4"><header><span className="ea-kicker">Retos a tu ritmo</span><h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">Catálogo de misiones</h1><p className="mt-2 text-sm text-[#75847b]">Las misiones se reinician cada día: puedes volver a completarlas mañana.</p></header><MissionCards missions={missions} completedTitles={completedTitles} onStart={startMission}/></div>;
-    if (tab === "historial") return !demoMode && activitiesQuery.isLoading ? <LoadingScreen label="Cargando historial…"/> : <HistoryView activities={activities}/>;
-    if (tab === "perfil") return <ProfileView profile={profile} activities={activities} onEdit={()=>setEditProfile(true)}/>;
-    return <BusinessView/>;
+    if (editProfile) return <AvatarSetup initialName={profile.displayName} initialAvatar={profile.avatarKey} onSave={updateProfile} isSaving={saveProfileMutation.isPending} mode="profile" onCancel={() => setEditProfile(false)} />;
+    if (tab === "explorar") return <ExploreView center={location} locationLoading={locationLoading} locationMessage={locationMessage} onLocate={locate} completedTitles={completedTitles} onStartMission={startMission} onScanEvent={() => setEventScannerOpen(true)} />;
+    if (tab === "ruta") return <RouteView tracker={tracker} onSave={onSaveRun} />;
+    if (tab === "misiones") return <div className="space-y-4"><header><span className="ea-kicker">Retos con cámara</span><h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">Catálogo de misiones</h1><p className="mt-2 text-sm text-[#75847b]">Las misiones se completan mediante cámara o módulo activo.</p></header><MissionCards missions={missions} completedTitles={completedTitles} onStart={startMission} /></div>;
+    if (tab === "historial") return !demoMode && activitiesQuery.isLoading ? <LoadingScreen label="Cargando historial…" /> : <HistoryView activities={activities} />;
+    if (tab === "perfil") return <ProfileView profile={profile} activities={activities} onEdit={() => setEditProfile(true)} />;
+    return <BusinessView />;
   };
 
   const changeTab = (next: Tab) => { setTab(next); setEditProfile(false); setMobileMenuOpen(false); };
-  return <div className="ea-shell">
-    <aside className="ea-sidebar"><div className="ea-brand"><span className="ea-brand-mark"><Footprints size={21}/></span><span className="ea-brand-name">ExploraActiva</span></div><nav className="ea-nav" aria-label="Navegación principal">{navItems.map(({id,label,icon:Icon})=><button key={id} type="button" className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} title={label}><Icon size={19}/><span className="ea-nav-label">{label}</span></button>)}</nav><div className="mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a] ea-sidebar-note"><Shield size={15} className="mb-1 text-[#21866b]"/>Beta experimental. Cuida tu privacidad y muévete en lugares seguros.</div></aside>
-    <main className="ea-main"><div className="ea-content"><header className="ea-topbar"><div className="flex items-center gap-3"><button className="ea-button ea-button-soft !p-2 sm:hidden" type="button" onClick={()=>setMobileMenuOpen(v=>!v)} aria-label="Abrir menú"><Menu size={19}/></button><div><div className="ea-kicker">{activeTab.label}</div><div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div></div></div><div className="flex items-center gap-2"><button type="button" onClick={()=>changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil"><img src={avatarSrc} alt="" className="ea-avatar-mini"/></button><button type="button" className="ea-button ea-button-soft !px-3 !py-2 text-xs" onClick={()=>void logout()}><LogOut size={15}/><span className="hidden sm:inline">Salir</span></button></div></header>
-      {mobileMenuOpen && <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">{navItems.map(({id,label,icon:Icon})=><button key={id} className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${tab===id?"ea-button-primary":"ea-button-soft"}`} onClick={()=>changeTab(id)}><Icon size={15}/>{label}</button>)}</div>}
-      <div className="ea-view-enter">{renderView()}</div></div></main>
-    <nav className="ea-pill-nav" aria-label="Navegación móvil">{navItems.slice(0,5).map(({id,label,icon:Icon})=><button key={id} className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} type="button"><Icon size={19}/><span>{label.replace("Mi ","")}</span></button>)}</nav>
-    {manualMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setManualMission(null)}><section className="ea-modal max-w-lg" role="dialog" aria-modal="true" aria-labelledby="mission-modal-title" onClick={e=>e.stopPropagation()}><div className="flex items-start justify-between"><div><span className="ea-kicker">Reto en curso</span><h2 id="mission-modal-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">{manualMission.title}</h2></div><button className="ea-button ea-button-soft" type="button" onClick={()=>setManualMission(null)}>Cerrar</button></div><p className="mt-4 text-sm leading-6 text-[#66786e]">{manualMission.description}</p><div className="mt-4 rounded-xl bg-[#fff5df] p-3 text-xs leading-5 text-[#795a33]">Elige un lugar despejado y adapta el movimiento a tu comodidad. Este prototipo no verifica técnica ni seguridad.</div><button type="button" className="ea-button ea-button-primary mt-5 w-full" onClick={()=>void completeMission(manualMission)} disabled={completeMutation.isPending}><ShieldCheck size={16}/>{completeMutation.isPending?"Guardando…":"Completar reto manualmente"}</button></section></div>}
-    {qrMission && <QRDemo mission={qrMission} onClose={()=>setQrMission(null)} onContinue={()=>{setQrMission(null);setManualMission(qrMission);setMissionStart(Date.now());}}/>}
-    {cameraMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setCameraMission(null)}><div className="w-full max-w-xl" onClick={e=>e.stopPropagation()}><Suspense fallback={<div className="ea-modal text-center text-sm font-bold text-[#60746a]">Preparando el módulo de cámara…</div>}><CameraCoach initialMode={cameraMission.camera} targetCount={cameraMission.targetCount} targetSeconds={cameraMission.targetSeconds} onComplete={()=>void completeMission(cameraMission)} onCancel={()=>setCameraMission(null)}/></Suspense></div></div>}
-    {musicMission && <div className="ea-modal-backdrop" role="presentation" onClick={()=>setMusicMission(null)}><MisionMusical mission={musicMission} onComplete={()=>void completeMission(musicMission)} onCancel={()=>setMusicMission(null)}/></div>}
-    {eventScannerOpen && <EventQrScanner onDetected={handleEventCode} onClose={()=>setEventScannerOpen(false)}/>}
-    {celebrationBadges.length > 0 && <BadgeCelebration badgeKey={celebrationBadges[0]} onClose={()=>setCelebrationBadges((current)=>current.slice(1))} />}
-  </div>;
+
+  return (
+    <div className="ea-shell">
+      <aside className="ea-sidebar">
+        <div className="ea-brand"><span className="ea-brand-mark"><Footprints size={21}/></span><span className="ea-brand-name">ExploraActiva</span></div>
+        <nav className="ea-nav" aria-label="Navegación principal">
+          {navItems.map(({id,label,icon:Icon}) => (
+            <button key={id} type="button" className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} title={label}>
+              <Icon size={19}/><span className="ea-nav-label">{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a] ea-sidebar-note">
+          <Shield size={15} className="mb-1 text-[#21866b]"/>Beta experimental. Cuida tu privacidad y muévete en lugares seguros.
+        </div>
+      </aside>
+
+      <main className="ea-main">
+        <div className="ea-content">
+          <header className="ea-topbar">
+            <div className="flex items-center gap-3">
+              <button className="ea-button ea-button-soft !p-2 sm:hidden" type="button" onClick={()=>setMobileMenuOpen(v=>!v)} aria-label="Abrir menú"><Menu size={19}/></button>
+              <div><div className="ea-kicker">{activeTab.label}</div><div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div></div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={()=>changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil"><img src={avatarSrc} alt="" className="ea-avatar-mini"/></button>
+              <button type="button" className="ea-button ea-button-soft !px-3 !py-2 text-xs" onClick={()=>void logout()}><LogOut size={15}/><span className="hidden sm:inline">Salir</span></button>
+            </div>
+          </header>
+
+          {mobileMenuOpen && (
+            <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">
+              {navItems.map(({id,label,icon:Icon})=>(
+                <button key={id} className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${tab===id?"ea-button-primary":"ea-button-soft"}`} onClick={()=>changeTab(id)}>
+                  <Icon size={15}/>{label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="ea-view-enter">{renderView()}</div>
+        </div>
+      </main>
+
+      <nav className="ea-pill-nav" aria-label="Navegación móvil">
+        {navItems.slice(0,5).map(({id,label,icon:Icon})=>(
+          <button key={id} className={tab===id&&!editProfile?"active":""} onClick={()=>changeTab(id)} type="button">
+            <Icon size={19}/><span>{label.replace("Mi ","")}</span>
+          </button>
+        ))}
+      </nav>
+
+      {cameraMission && (
+        <div className="ea-modal-backdrop" role="presentation" onClick={()=>setCameraMission(null)}>
+          <div className="w-full max-w-xl" onClick={e=>e.stopPropagation()}>
+            <Suspense fallback={<div className="ea-modal text-center text-sm font-bold text-[#60746a]">Preparando el módulo de cámara…</div>}>
+              <CameraCoach
+                initialMode={cameraMission.camera}
+                targetCount={cameraMission.targetCount}
+                targetSeconds={cameraMission.targetSeconds}
+                onComplete={()=>void completeMission(cameraMission)}
+                onCancel={()=>setCameraMission(null)}
+              />
+            </Suspense>
+          </div>
+        </div>
+      )}
+
+      {musicMission && (
+        <div className="ea-modal-backdrop" role="presentation" onClick={()=>setMusicMission(null)}>
+          <MisionMusical mission={musicMission} onComplete={()=>void completeMission(musicMission)} onCancel={()=>setMusicMission(null)}/>
+        </div>
+      )}
+
+      {eventScannerOpen && (
+        <EventQrScanner onDetected={handleEventCode} onClose={()=>setEventScannerOpen(false)}/>
+      )}
+
+      {activeEventSession && (
+        <EventDirectModal
+          session={activeEventSession}
+          comments={eventComments[activeEventSession.eventCode] ?? []}
+          onAddComment={handleAddEventComment}
+          onStartNow={handleStartDirectEvent}
+          onClose={()=>setActiveEventSession(null)}
+        />
+      )}
+
+      {celebrationBadges.length > 0 && (
+        <BadgeCelebration badgeKey={celebrationBadges[0]} onClose={()=>setCelebrationBadges((current)=>current.slice(1))} />
+      )}
+    </div>
+  );
 }
 
 export default function Home() {
@@ -527,10 +745,7 @@ export default function Home() {
     const newAccount = buildNewAccount(displayName, email, avatarKey);
     updateStore((prev) => ({
       activeAccountId: newAccount.id,
-      accounts: {
-        ...prev.accounts,
-        [newAccount.id]: newAccount,
-      },
+      accounts: { ...prev.accounts, [newAccount.id]: newAccount },
     }));
     setAuthModalMode(null);
     toast.success(`¡Cuenta creada para ${newAccount.profile.displayName}!`);
@@ -539,10 +754,7 @@ export default function Home() {
   const handleLoginExisting = (accountId: string) => {
     const existing = authStore.accounts[accountId];
     if (!existing) return;
-    updateStore((prev) => ({
-      ...prev,
-      activeAccountId: accountId,
-    }));
+    updateStore((prev) => ({ ...prev, activeAccountId: accountId }));
     setAuthModalMode(null);
     toast.success(`Bienvenido de nuevo, ${existing.profile.displayName}.`);
   };
@@ -554,21 +766,15 @@ export default function Home() {
       if (!current) return prev;
       return {
         ...prev,
-        accounts: {
-          ...prev.accounts,
-          [current.id]: updater(current),
-        },
+        accounts: { ...prev.accounts, [current.id]: updater(current) },
       };
     });
   };
 
   const handleLogout = async () => {
     if (activeAccount) {
-      updateStore((prev) => ({
-        ...prev,
-        activeAccountId: null,
-      }));
-      toast.success("Sesión cerrada. Tu cuenta queda guardada para cuando vuelvas.");
+      updateStore((prev) => ({ ...prev, activeAccountId: null }));
+      toast.success("Sesión cerrada. Tu cuenta queda guardada.");
       return;
     }
     await logout();
@@ -581,6 +787,7 @@ export default function Home() {
       <Dashboard
         profile={activeAccount.profile}
         activities={activeAccount.activities}
+        eventComments={activeAccount.eventComments ?? {}}
         logout={handleLogout}
         demoMode
         onUpdateLocalAccount={handleUpdateActiveAccount}
@@ -606,6 +813,10 @@ export default function Home() {
   }
 
   if (profileQuery.isLoading) return <LoadingScreen label="Cargando tu perfil…"/>;
+  const profile = profileQuery.data;
+  if (!profile?.onboardingComplete) return <AvatarSetup initialName={user.name || "Explorador"} onSave={async (displayName, avatarKey)=>{try {await saveProfileMutation.mutateAsync({displayName,avatarKey}); await profileQuery.refetch(); toast.success("¡Perfil listo! A explorar.");} catch (error) {toast.error(error instanceof Error?error.message:"No se pudo guardar el perfil.");}}} isSaving={saveProfileMutation.isPending}/>;
+  return <Dashboard profile={profile} logout={logout} />;
+}
   const profile = profileQuery.data;
   if (!profile?.onboardingComplete) return <AvatarSetup initialName={user.name || "Explorador"} onSave={async (displayName, avatarKey)=>{try {await saveProfileMutation.mutateAsync({displayName,avatarKey}); await profileQuery.refetch(); toast.success("¡Perfil listo! A explorar.");} catch (error) {toast.error(error instanceof Error?error.message:"No se pudo guardar el perfil.");}}} isSaving={saveProfileMutation.isPending}/>;
   return <Dashboard profile={profile} logout={logout} />;
