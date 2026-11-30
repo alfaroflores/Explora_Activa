@@ -33,7 +33,6 @@ function visibleAt(landmarks: NormalizedLandmark[], indexes: number[]) {
 }
 
 function isBalancePose(landmarks: NormalizedLandmark[]) {
-  // Both arms extended sideways around shoulder height, plus one foot visibly raised.
   const required = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
   if (!visibleAt(landmarks, required)) return false;
   const leftArmOut = Math.abs(landmarks[15].x - landmarks[11].x) > 0.14 && Math.abs(landmarks[15].y - landmarks[11].y) < 0.18;
@@ -86,10 +85,13 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
       : mode === "pushups"
         ? `Completa ${repetitionGoal} flexiones controladas; objetivo: hasta 3 minutos. Coloca el teléfono a un lado y asegúrate de que el cuerpo aparezca completo.`
         : `Completa ${repetitionGoal} saltos estrella; objetivo: hasta 1 minuto. Abre y cierra brazos y piernas en un espacio despejado.`;
+
   const [phase, setPhase] = useState<Phase>("idle");
   const [status, setStatus] = useState("La cámara permanece apagada hasta que pulses “Iniciar cámara”.");
   const [count, setCount] = useState(0);
   const [balanceSeconds, setBalanceSeconds] = useState(0);
+  const [isDoingExercise, setIsDoingExercise] = useState(false);
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const landmarkerRef = useRef<PoseLandmarker | null>(null);
@@ -100,14 +102,26 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
   const countRef = useRef(0);
   const balanceAccumulatedMsRef = useRef(0);
   const balanceLastFrameRef = useRef<number | null>(null);
+  const activePulseTimeoutRef = useRef<number | null>(null);
   const completedRef = useRef(false);
   const sessionRef = useRef(0);
   const callbacksRef = useRef({ onComplete, onCancel });
+
+  const pulseExerciseGreen = (durationMs = 900) => {
+    setIsDoingExercise(true);
+    if (activePulseTimeoutRef.current !== null) {
+      window.clearTimeout(activePulseTimeoutRef.current);
+    }
+    activePulseTimeoutRef.current = window.setTimeout(() => {
+      setIsDoingExercise(false);
+    }, durationMs);
+  };
 
   useEffect(() => { callbacksRef.current = { onComplete, onCancel }; }, [onComplete, onCancel]);
   useEffect(() => () => {
     sessionRef.current += 1;
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    if (activePulseTimeoutRef.current !== null) window.clearTimeout(activePulseTimeoutRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     landmarkerRef.current?.close();
@@ -118,6 +132,8 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
     sessionRef.current += 1;
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
+    if (activePulseTimeoutRef.current !== null) window.clearTimeout(activePulseTimeoutRef.current);
+    setIsDoingExercise(false);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -142,6 +158,7 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
     setBalanceSeconds(0);
     balanceAccumulatedMsRef.current = 0;
     balanceLastFrameRef.current = null;
+    setIsDoingExercise(false);
     squatDownRef.current = false;
     pushupDownRef.current = false;
     jumpingJackOpenRef.current = false;
@@ -181,17 +198,24 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
           const landmarks = activeLandmarker.detectForVideo(activeVideo, now).landmarks?.[0];
           if (!landmarks) {
             balanceLastFrameRef.current = null;
-            setStatus(mode === "balance" ? "No detecto tu postura. El cronómetro está pausado; vuelve a colocarte." : "No detecto tu postura completa. Ajusta el encuadre y vuelve a intentarlo.");
+            setIsDoingExercise(false);
+            setStatus(mode === "balance" ? "No detecto tu postura. El cronómetro está pausado; vuelve a colocarte." : "No detecto tu postura completa. Ajusta el encuadre dentro del recuadro.");
           } else if (mode === "squats") {
             const visible = visibleAt(landmarks, [23, 24, 25, 26, 27, 28]);
-            if (!visible) setStatus("Ajusta la cámara para que se vean tus caderas, rodillas y tobillos.");
-            else {
+            if (!visible) {
+              setIsDoingExercise(false);
+              setStatus("Ajusta la cámara para que se vean tus caderas, rodillas y tobillos.");
+            } else {
               const kneeAngle = (jointAngle(landmarks[23], landmarks[25], landmarks[27]) + jointAngle(landmarks[24], landmarks[26], landmarks[28])) / 2;
-              if (kneeAngle < SQUAT_DOWN_ANGLE) squatDownRef.current = true;
+              if (kneeAngle < SQUAT_DOWN_ANGLE) {
+                squatDownRef.current = true;
+                pulseExerciseGreen(900);
+              }
               if (squatDownRef.current && kneeAngle > SQUAT_UP_ANGLE) {
                 squatDownRef.current = false;
                 countRef.current += 1;
                 setCount(countRef.current);
+                pulseExerciseGreen(900);
                 if (countRef.current >= repetitionGoal) finish();
               }
               setStatus(squatDownRef.current ? "Bajada detectada: vuelve a subir para contar." : `Persona visible. Haz una sentadilla cómoda; meta: ${repetitionGoal}.`);
@@ -202,23 +226,30 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
               balanceLastFrameRef.current = now;
               const elapsed = Math.floor(balanceAccumulatedMsRef.current / 1000);
               setBalanceSeconds(elapsed);
+              setIsDoingExercise(true);
               setStatus("¡Buena postura! Mantén los brazos extendidos y el pie levantado.");
               if (balanceAccumulatedMsRef.current >= balanceGoalSeconds * 1000) finish();
             } else {
-              // Keep earned time. A gap in the pose only pauses the timer; it does not reset it.
               balanceLastFrameRef.current = null;
+              setIsDoingExercise(false);
               setBalanceSeconds(Math.floor(balanceAccumulatedMsRef.current / 1000));
               setStatus("Tiempo pausado. Extiende los brazos a los lados y vuelve a levantar un pie para continuar.");
             }
           } else if (mode === "pushups") {
             const elbowAngle = pushupElbowAngle(landmarks);
-            if (elbowAngle === null) setStatus("Muestra el cuerpo de lado y alinea hombros, caderas y tobillos.");
-            else {
-              if (elbowAngle < 105) pushupDownRef.current = true;
+            if (elbowAngle === null) {
+              setIsDoingExercise(false);
+              setStatus("Muestra el cuerpo de lado y alinea hombros, caderas y tobillos.");
+            } else {
+              if (elbowAngle < 105) {
+                pushupDownRef.current = true;
+                pulseExerciseGreen(900);
+              }
               if (pushupDownRef.current && elbowAngle > 150) {
                 pushupDownRef.current = false;
                 countRef.current += 1;
                 setCount(countRef.current);
+                pulseExerciseGreen(900);
                 if (countRef.current >= repetitionGoal) finish();
               }
               setStatus(pushupDownRef.current ? "Flexión detectada: vuelve a extender los brazos para contar." : `Perfil detectado. Baja y vuelve a extender los brazos; meta: ${repetitionGoal}.`);
@@ -228,18 +259,23 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
             const closed = isJumpingJackClosed(landmarks);
             if (open) {
               jumpingJackOpenRef.current = true;
+              pulseExerciseGreen(900);
               setStatus("Posición abierta detectada: cierra brazos y piernas para contar el salto.");
             } else if (closed && jumpingJackOpenRef.current) {
               jumpingJackOpenRef.current = false;
               countRef.current += 1;
               setCount(countRef.current);
+              pulseExerciseGreen(900);
               if (countRef.current >= repetitionGoal) finish();
               setStatus(`Salto contado. Meta: ${repetitionGoal}; sigue a un ritmo cómodo.`);
-            } else if (!closed) setStatus("Extiende los brazos arriba y separa las piernas; mantén todo el cuerpo dentro del encuadre.");
+            } else if (!closed) {
+              setStatus("Extiende los brazos arriba y separa las piernas; mantén todo el cuerpo dentro del encuadre.");
+            }
           }
         } catch {
           setPhase("error");
-          setStatus("La detección dejó de funcionar. Puedes probar otra vez o completar manualmente.");
+          setIsDoingExercise(false);
+          setStatus("La detección dejó de funcionar. Detén la cámara y vuelve a intentarlo.");
           stopCamera();
           return;
         }
@@ -251,7 +287,7 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
       stopCamera();
       setPhase("error");
       const detail = error instanceof Error ? error.message : "No se pudo iniciar la cámara o cargar el modelo.";
-      setStatus(`${detail} La detección no está disponible; puedes completar manualmente.`);
+      setStatus(`${detail} Revisa el permiso de cámara y vuelve a intentarlo.`);
     }
   };
 
@@ -267,25 +303,94 @@ export default function CameraCoach({ onComplete, onCancel, initialMode = "squat
   return (
     <section className="ea-camera-card" aria-labelledby="camera-coach-title">
       <div className="flex items-start justify-between gap-4">
-        <div><h2 id="camera-coach-title" className="font-display text-xl font-black">{title}</h2><p className="mt-1 text-sm opacity-75">Coach de movimiento experimental</p></div>
-        <button type="button" onClick={cancel} className="ea-button ea-button-soft !px-3 !py-2 text-sm" aria-label="Cerrar coach de movimiento">Cerrar</button>
+        <div>
+          <h2 id="camera-coach-title" className="font-display text-xl font-black">{title}</h2>
+          <p className="mt-1 text-sm opacity-75">Coach de movimiento con cámara</p>
+        </div>
+        <button type="button" onClick={cancel} className="ea-button ea-button-soft !px-3 !py-2 text-sm" aria-label="Cerrar coach de movimiento">
+          Cerrar
+        </button>
       </div>
-      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="note">La detección es experimental: no evalúa técnica, condición física ni seguridad. El procesamiento de imagen ocurre en este dispositivo; no se suben ni guardan fotos o video.</div>
-      <div className="mt-4 rounded-xl bg-[#f0f6e9] p-3 text-sm leading-5 text-[#53685b]"><span className="ea-kicker">Reto seleccionado</span><p className="mt-1">{instructions}</p>{mode === "balance" && <p className="mt-1">El contador solo avanza mientras la cámara detecta esa postura.</p>}</div>
-      <div className="mt-4 overflow-hidden rounded-xl bg-[#182c23]">
-        <video ref={videoRef} className={`ea-camera-frame ${phase === "active" ? "" : "hidden"}`} autoPlay playsInline muted aria-label="Vista previa de cámara procesada localmente" />
-        {phase !== "active" && <div className="flex aspect-video items-center justify-center px-5 text-center text-sm text-white/80">{phase === "complete" ? "¡Reto completado!" : "La cámara solo se activa cuando pulsas Iniciar cámara."}</div>}
+
+      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" role="note">
+        El procesamiento de imagen ocurre en este dispositivo; no se suben ni guardan fotos o video.
       </div>
+
+      <div className="mt-4 rounded-xl bg-[#f0f6e9] p-3 text-sm leading-5 text-[#53685b]">
+        <span className="ea-kicker">Reto seleccionado</span>
+        <p className="mt-1">{instructions}</p>
+      </div>
+
+      <div className="relative mt-4 overflow-hidden rounded-xl bg-[#182c23]">
+        <video
+          ref={videoRef}
+          className={`ea-camera-frame ${phase === "active" ? "" : "hidden"}`}
+          autoPlay
+          playsInline
+          muted
+          aria-label="Vista previa de cámara procesada localmente"
+        />
+
+        {phase === "active" && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+            <div
+              className={`relative h-[84%] w-[62%] rounded-2xl border-4 transition-colors duration-200 ${
+                isDoingExercise
+                  ? "border-emerald-400 bg-emerald-400/10 shadow-[0_0_20px_rgba(52,211,153,0.45)]"
+                  : "border-red-500 bg-red-500/10 shadow-[0_0_20px_rgba(239,68,68,0.4)]"
+              }`}
+              aria-label={isDoingExercise ? "Enfoque corporal activo en verde" : "Sin movimiento detectado, marco en rojo"}
+            >
+              <span
+                className={`absolute -top-3 left-3 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold text-white ${
+                  isDoingExercise ? "bg-emerald-600" : "bg-red-600"
+                }`}
+              >
+                {isDoingExercise ? "Realizando ejercicio" : "Sin ejercicio detectado"}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {phase !== "active" && (
+          <div className="flex aspect-video items-center justify-center px-5 text-center text-sm text-white/80">
+            {phase === "complete" ? "¡Reto completado!" : "La cámara solo se activa cuando pulsas Iniciar cámara."}
+          </div>
+        )}
+      </div>
+
       <p className="mt-3 text-sm font-semibold" role="status" aria-live="polite">{status}</p>
-      {phase === "active" && <div className="mt-2 font-display text-2xl font-black" aria-live="polite">{mode === "balance" ? `Tiempo en postura: ${Math.min(balanceSeconds, balanceGoalSeconds)} / ${balanceGoalSeconds} s` : `${exerciseName}: ${count} / ${repetitionGoal}`}</div>}
+
+      {phase === "active" && (
+        <div className="mt-2 font-display text-2xl font-black" aria-live="polite">
+          {mode === "balance"
+            ? `Tiempo en postura: ${Math.min(balanceSeconds, balanceGoalSeconds)} / ${balanceGoalSeconds} s`
+            : `${exerciseName}: ${count} / ${repetitionGoal}`}
+        </div>
+      )}
+
       <div className="mt-5 flex flex-wrap gap-3">
-        {phase === "idle" && <button type="button" onClick={startCamera} className="ea-button ea-button-primary">Iniciar cámara</button>}
-        {phase === "loading" && <button type="button" disabled className="ea-button ea-button-soft">Preparando cámara…</button>}
-        {(phase === "error" || phase === "active") && <button type="button" onClick={retry} className="ea-button ea-button-soft">Detener cámara</button>}
-        {phase === "error" && <button type="button" onClick={startCamera} className="ea-button ea-button-primary">Probar de nuevo</button>}
-        {phase !== "complete" && <button type="button" onClick={finish} className="ea-button ea-button-soft">Completar manualmente</button>}
+        {phase === "idle" && (
+          <button type="button" onClick={startCamera} className="ea-button ea-button-primary">
+            Iniciar cámara
+          </button>
+        )}
+        {phase === "loading" && (
+          <button type="button" disabled className="ea-button ea-button-soft">
+            Preparando cámara…
+          </button>
+        )}
+        {(phase === "error" || phase === "active") && (
+          <button type="button" onClick={retry} className="ea-button ea-button-soft">
+            Detener cámara
+          </button>
+        )}
+        {phase === "error" && (
+          <button type="button" onClick={startCamera} className="ea-button ea-button-primary">
+            Probar de nuevo
+          </button>
+        )}
       </div>
-      <p className="mt-3 text-xs opacity-70">Si la cámara no funciona, puedes completar el reto manualmente.</p>
     </section>
   );
 }
