@@ -20,29 +20,6 @@ export type Mission = {
 
 export const missions: Mission[] = [
   {
-    id: "equilibrio-explorador",
-    title: "Equilibrio explorador",
-    category: "Coordinación",
-    description: "Levanta un pie y extiende los brazos a los lados durante 5 segundos. Si pierdes la postura, el cronómetro se pausa y continúa cuando la recuperes.",
-    duration: "5 segundos",
-    points: 20,
-    level: "Suave",
-    camera: "balance",
-    targetSeconds: 5,
-    offset: { lat: 0.0014, lng: 0.0011 },
-  },
-  {
-    id: "circuito-conos",
-    title: "Circuito de conos",
-    category: "Agilidad",
-    description: "Recorre un zigzag corto entre marcas en una zona despejada. Puedes usar botellas o conos como señales.",
-    duration: "3 min",
-    points: 20,
-    level: "Intermedio",
-    qr: true,
-    offset: { lat: -0.0011, lng: 0.0018 },
-  },
-  {
     id: "sentadillas-suaves",
     title: "Sentadillas suaves",
     category: "Fuerza y control",
@@ -53,16 +30,6 @@ export const missions: Mission[] = [
     camera: "squats",
     targetCount: 5,
     offset: { lat: 0.001, lng: -0.0014 },
-  },
-  {
-    id: "paseo-verde",
-    title: "Paseo de descubrimiento",
-    category: "Caminata",
-    description: "Camina durante 8 minutos por un lugar seguro y a un ritmo que te resulte cómodo.",
-    duration: "8 min",
-    points: 25,
-    level: "Suave",
-    offset: { lat: -0.0018, lng: -0.001 },
   },
   {
     id: "flexiones-exploradoras",
@@ -92,7 +59,7 @@ export const missions: Mission[] = [
     id: "baile-libre-musical",
     title: "Baile libre con música",
     category: "Música y expresión",
-    description: "Muévete a tu manera durante 2 minutos. Al iniciar, la misión reproduce al azar una de las dos pistas de YouTube que compartiste; si el navegador bloquea el inicio automático, pulsa reproducir en el video.",
+    description: "Muévete a tu manera durante 2 minutos. Al iniciar, la misión reproduce una pista musical aleatoria para tu sesión; si el navegador bloquea el inicio automático, pulsa reproducir en el video.",
     duration: "2 min",
     points: 20,
     level: "Suave",
@@ -113,7 +80,7 @@ export const specialEventMissions: Mission[] = [
     level: "Intermedio",
     camera: "pushups",
     targetCount: 10,
-    eventCode: "flexiones-camara",
+    eventCode: "10-flexiones-camara",
     specialEvent: true,
     offset: { lat: 0, lng: 0 },
   },
@@ -136,6 +103,7 @@ export function missionPosition(
   center: { lat: number; lng: number },
   missionIndex: number,
 ) {
+  if (missions.length === 0) return { lat: center.lat, lng: center.lng };
   const offset = missions[missionIndex % missions.length].offset;
   return { lat: center.lat + offset.lat, lng: center.lng + offset.lng };
 }
