@@ -1,4 +1,12 @@
-import { Compass, LocateFixed, MapPinned, Play, QrCode, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  Compass,
+  LocateFixed,
+  MapPinned,
+  Play,
+  QrCode,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import MapCanvas, { type MapPin } from "./MapCanvas";
 import MissionCards from "./MissionCards";
 import { missionPosition, missions, type Mission } from "./missions";
@@ -25,6 +33,7 @@ export default function ExploreView({
   locationMessage,
   onLocate,
   completedTitles,
+  avatarSrc,
   onStartMission,
   onScanEvent,
 }: {
@@ -33,6 +42,7 @@ export default function ExploreView({
   locationMessage: string;
   onLocate: () => void;
   completedTitles: Set<string>;
+  avatarSrc?: string;
   onStartMission: (mission: Mission) => void;
   onScanEvent: () => void;
 }) {
@@ -42,7 +52,7 @@ export default function ExploreView({
           id: "user-blue-dot",
           title: "Tu ubicación actual",
           position: center,
-          kind: "user" as MapPin["kind"],
+          kind: "user",
         },
         ...missions.map((mission, index) => ({
           id: mission.id,
@@ -62,11 +72,16 @@ export default function ExploreView({
             ¿Qué zona de encuentro tienes cerca?
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Acércate a una zona de encuentro para habilitar su reto con cámara. Si estás lejos, no podrás iniciar el ejercicio hasta acercarte.
+            Acércate a una zona de encuentro para habilitar su reto con cámara.
+            Si estás lejos, no podrás iniciar el ejercicio hasta acercarte.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="ea-button ea-button-soft" onClick={onScanEvent}>
+          <button
+            type="button"
+            className="ea-button ea-button-soft"
+            onClick={onScanEvent}
+          >
             <QrCode size={17} /> Escanear evento
           </button>
           <button
@@ -76,7 +91,11 @@ export default function ExploreView({
             disabled={locationLoading}
           >
             <LocateFixed size={17} />
-            {locationLoading ? "Buscando…" : center ? "Actualizar ubicación" : "Usar mi ubicación"}
+            {locationLoading
+              ? "Buscando…"
+              : center
+              ? "Actualizar ubicación"
+              : "Usar mi ubicación"}
           </button>
         </div>
       </header>
@@ -96,11 +115,15 @@ export default function ExploreView({
             </span>
             <div>
               <h2 className="font-extrabold text-[#194b3c]">
-                {center ? "Zonas de encuentro en el mapa" : "Zona de encuentro de muestra"}
+                {center
+                  ? "Zonas de encuentro en el mapa"
+                  : "Zona de encuentro de muestra"}
               </h2>
               <p className="text-xs text-[#839087]">
                 {center
-                  ? `Radio permitido: ${PROXIMITY_METERS} m · Posición: ${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`
+                  ? `Radio permitido: ${PROXIMITY_METERS} m · Posición: ${center.lat.toFixed(
+                      5
+                    )}, ${center.lng.toFixed(5)}`
                   : "Activa el GPS para comprobar si estás cerca o lejos de cada zona de encuentro."}
               </p>
             </div>
@@ -113,10 +136,11 @@ export default function ExploreView({
 
         <div className="relative h-[300px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
           <MapCanvas
-            key={center ? `explore-${center.lat.toFixed(5)}-${center.lng.toFixed(5)}` : "explore-demo"}
             center={center}
             pins={pins}
             avatarPosition={center}
+            avatarSrc={avatarSrc}
+            followUser={Boolean(center)}
             demoLabel="Zona de encuentro conceptual"
             className="map-live h-full w-full"
           />
@@ -124,12 +148,16 @@ export default function ExploreView({
 
         <div className="mt-3 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3">
           <p className="mb-2.5 text-xs font-bold text-[#194b3c]">
-            Zonas de encuentro (validación de distancia: ≤ {PROXIMITY_METERS} m):
+            Zonas de encuentro (validación de distancia: ≤ {PROXIMITY_METERS}{" "}
+            m):
           </p>
           <div className="grid gap-2 sm:grid-cols-2">
             {missions.map((mission, index) => {
               const targetPos = center ? missionPosition(center, index) : null;
-              const dist = center && targetPos ? Math.round(distanceMeters(center, targetPos)) : null;
+              const dist =
+                center && targetPos
+                  ? Math.round(distanceMeters(center, targetPos))
+                  : null;
               const isNear = dist !== null ? dist <= PROXIMITY_METERS : false;
               const done = completedTitles.has(mission.title);
 
@@ -156,7 +184,9 @@ export default function ExploreView({
                     disabled={!isNear}
                     onClick={() => onStartMission(mission)}
                     className={`ea-button shrink-0 !px-2.5 !py-1.5 text-xs ${
-                      isNear ? "ea-button-primary" : "ea-button-soft cursor-not-allowed opacity-50"
+                      isNear
+                        ? "ea-button-primary"
+                        : "ea-button-soft cursor-not-allowed opacity-50"
                     }`}
                   >
                     <Play size={13} /> {isNear ? "Iniciar" : "Lejos"}
@@ -189,7 +219,8 @@ export default function ExploreView({
       </section>
 
       <div className="rounded-2xl border border-[#dce8d2] bg-[#f0f5e9] px-4 py-3 text-xs leading-5 text-[#5f7466]">
-        Muévete en una zona pública, segura y conocida. Detente para usar la cámara o escanear códigos QR.
+        Muévete en una zona pública, segura y conocida. Detente para usar la
+        cámara o escanear códigos QR.
       </div>
     </div>
   );
