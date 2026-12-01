@@ -16,7 +16,6 @@ import type { RoutePoint } from "./geometry";
 
 const RADAR_RADIUS_METERS = 120;
 
-// Zonas representativas de Trujillo para distribuir puntos aleatorios por toda la ciudad
 const TRUJILLO_ZONES: { name: string; lat: number; lng: number }[] = [
   { name: "Plaza de Armas · Trujillo", lat: -8.1116, lng: -79.0287 },
   { name: "Óvalo Papal / Urb. Primavera", lat: -8.0972, lng: -79.0298 },
@@ -29,6 +28,18 @@ const TRUJILLO_ZONES: { name: string; lat: number; lng: number }[] = [
   { name: "Urb. California", lat: -8.0945, lng: -79.0412 },
   { name: "Moche · Campiña", lat: -8.1725, lng: -79.0092 },
 ];
+
+function getDailySeed(date = new Date()): number {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const key = `${year}-${month}-${day}`;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) % 1000003;
+  }
+  return hash || 1;
+}
 
 function distanceMeters(a: RoutePoint, b: RoutePoint): number {
   const R = 6371000;
@@ -43,9 +54,9 @@ function distanceMeters(a: RoutePoint, b: RoutePoint): number {
   return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-function generateTrujilloRandomPoints(
+function generateTrujilloDailyPoints(
   userCenter: RoutePoint | null,
-  seed: number
+  dailySeed: number
 ): {
   id: string;
   title: string;
@@ -63,15 +74,14 @@ function generateTrujilloRandomPoints(
     dist: number | null;
   }[] = [];
 
-  // 1) Misiones: algunas cerca de tu ubicación para poder probar el radar y otras repartidas en Trujillo
   missions.forEach((mission, index) => {
     let pos: RoutePoint;
     if (userCenter && index < 2) {
       pos = missionPosition(userCenter, index);
     } else {
-      const zone = TRUJILLO_ZONES[(index + seed) % TRUJILLO_ZONES.length];
-      const angle = ((index * 137 + seed * 43) % 360) * (Math.PI / 180);
-      const offsetMeters = 180 + (((index * 97 + seed * 31) % 7) * 140);
+      const zone = TRUJILLO_ZONES[(index + dailySeed) % TRUJILLO_ZONES.length];
+      const angle = ((index * 137 + dailySeed * 43) % 360) * (Math.PI / 180);
+      const offsetMeters = 180 + (((index * 97 + dailySeed * 31) % 7) * 140);
       const dLat = (offsetMeters * Math.cos(angle)) / 111320;
       const dLng =
         (offsetMeters * Math.sin(angle)) /
@@ -91,12 +101,11 @@ function generateTrujilloRandomPoints(
     });
   });
 
-  // 2) Puntos aleatorios extra distribuidos por todo Trujillo
   const extraCount = 14;
   for (let i = 0; i < extraCount; i++) {
-    const zone = TRUJILLO_ZONES[(i * 3 + seed) % TRUJILLO_ZONES.length];
-    const angle = ((i * 73 + seed * 89) % 360) * (Math.PI / 180);
-    const radiusMeters = 120 + (((i * 151 + seed * 53) % 11) * 190);
+    const zone = TRUJILLO_ZONES[(i * 3 + dailySeed) % TRUJILLO_ZONES.length];
+    const angle = ((i * 73 + dailySeed * 89) % 360) * (Math.PI / 180);
+    const radiusMeters = 120 + (((i * 151 + dailySeed * 53) % 11) * 190);
     const dLat = (radiusMeters * Math.cos(angle)) / 111320;
     const dLng =
       (radiusMeters * Math.sin(angle)) /
@@ -139,7 +148,7 @@ export default function ExploreView({
   onScanEvent: () => void;
 }) {
   const [radarNotice, setRadarNotice] = useState("");
-  const [mapSeed, setMapSeed] = useState(1);
+  const dailySeed = useMemo(() => getDailySeed(), []);
 
   const trujilloBaseCenter: RoutePoint = center ?? {
     lat: -8.1116,
@@ -147,8 +156,8 @@ export default function ExploreView({
   };
 
   const generatedPoints = useMemo(
-    () => generateTrujilloRandomPoints(center, mapSeed),
-    [center?.lat, center?.lng, mapSeed]
+    () => generateTrujilloDailyPoints(center, dailySeed),
+    [center?.lat, center?.lng, dailySeed]
   );
 
   const missionEntries = generatedPoints.slice(0, missions.length);
@@ -188,8 +197,7 @@ export default function ExploreView({
       : []),
     ...generatedPoints.map((pt) => ({
       id: pt.id,
-      title:
-        pt.dist !== null ? `${pt.title} (${pt.dist} m)` : pt.title,
+      title: pt.dist !== null ? `${pt.title} (${pt.dist} m)` : pt.title,
       position: pt.position,
       kind: "mission" as const,
       inRadar: pt.inRadar,
@@ -210,19 +218,12 @@ export default function ExploreView({
             Ejercicios y puntos en Trujillo
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Explora puntos distribuidos por Trujillo. Solo puedes iniciar un
-            ejercicio cuando su ícono entra dentro de tu círculo de radar (
-            {RADAR_RADIUS_METERS} m).
+            Los puntos de Trujillo se generan automáticamente cada día. Solo
+            puedes iniciar un ejercicio cuando su ícono entra dentro de tu
+            círculo de radar ({RADAR_RADIUS_METERS} m).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="ea-button ea-button-soft"
-            onClick={() => setMapSeed((s) => s + 1)}
-          >
-            <Sparkles size={17} /> Nuevos puntos Trujillo
-          </button>
           <button
             type="button"
             className="ea-button ea-button-soft"
@@ -276,8 +277,8 @@ export default function ExploreView({
                 {center
                   ? `Tu GPS: ${center.lat.toFixed(5)}, ${center.lng.toFixed(
                       5
-                    )} · ${generatedPoints.length} puntos activos en Trujillo.`
-                  : "Mostrando puntos en Trujillo · Activa tu GPS para centrar tu radar."}
+                    )} · ${generatedPoints.length} puntos diarios en Trujillo.`
+                  : "Mostrando puntos diarios en Trujillo · Activa tu GPS para centrar tu radar."}
               </p>
             </div>
           </div>
