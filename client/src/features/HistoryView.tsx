@@ -5,7 +5,8 @@ import { formatDistance, formatDuration, totalDistance, type RoutePoint } from "
 import type { ExploraActivity } from "./types";
 
 function extractRoute(activity: ExploraActivity): RoutePoint[] {
-  const raw = (activity as ExploraActivity & { route?: unknown; routeData?: unknown }).routeData ??
+  const raw =
+    (activity as ExploraActivity & { route?: unknown; routeData?: unknown }).routeData ??
     (activity as ExploraActivity & { route?: unknown }).route;
   if (!Array.isArray(raw)) return [];
   return raw
@@ -52,19 +53,22 @@ function ReplayDialog({ activity, onClose }: { activity: ExploraActivity; onClos
         if (value >= route.length - 1) return 0;
         return value + 1;
       });
-    }, 240);
+    }, 260);
     return () => window.clearInterval(timer);
   }, [playing, route.length]);
 
   const activePoint = route[progress] ?? route[0] ?? null;
 
-  const pins: MapPin[] =
-    route.length > 1
-      ? [
-          { id: "inicio", title: "Inicio", position: route[0], kind: "start" },
-          { id: "fin", title: "Final", position: route[route.length - 1], kind: "finish" },
-        ]
-      : [];
+  const pins: MapPin[] = useMemo(
+    () =>
+      route.length > 1
+        ? [
+            { id: "inicio", title: "Inicio", position: route[0], kind: "start" },
+            { id: "fin", title: "Final", position: route[route.length - 1], kind: "finish" },
+          ]
+        : [],
+    [route]
+  );
 
   return (
     <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
@@ -98,18 +102,20 @@ function ReplayDialog({ activity, onClose }: { activity: ExploraActivity; onClos
           </div>
           <div className="ea-tag">
             <Play size={14} />
-            {route.length > 1 ? `Paso ${Math.min(progress + 1, route.length)} / ${route.length}` : "Avatar en movimiento"}
+            {route.length > 1
+              ? `Paso ${Math.min(progress + 1, route.length)} / ${route.length}`
+              : "Avatar en movimiento"}
           </div>
         </div>
 
-        <div className="ea-replay-map mt-4 h-[300px] w-full overflow-hidden rounded-2xl">
+        <div className="ea-replay-map mt-4 min-h-[280px] w-full overflow-hidden rounded-2xl">
           <MapCanvas
-            key={`replay-${activity.id}-${route.length}`}
-            center={activePoint ?? route[0] ?? null}
+            key={`replay-stable-${activity.id}`}
+            center={route[0] ?? null}
             route={route}
             pins={pins}
             avatarPosition={activePoint}
-            className="ea-replay-map h-full w-full"
+            className="h-full w-full"
           />
         </div>
 
