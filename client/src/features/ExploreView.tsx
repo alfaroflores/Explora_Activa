@@ -37,12 +37,20 @@ export default function ExploreView({
   onScanEvent: () => void;
 }) {
   const pins: MapPin[] = center
-    ? missions.map((mission, index) => ({
-        id: mission.id,
-        title: `Zona de encuentro: ${mission.title}`,
-        position: missionPosition(center, index),
-        kind: "mission",
-      }))
+    ? [
+        {
+          id: "user-blue-dot",
+          title: "Tu ubicación actual",
+          position: center,
+          kind: "user" as MapPin["kind"],
+        },
+        ...missions.map((mission, index) => ({
+          id: mission.id,
+          title: `Zona de encuentro: ${mission.title}`,
+          position: missionPosition(center, index),
+          kind: "mission" as const,
+        })),
+      ]
     : [];
 
   return (
@@ -103,12 +111,14 @@ export default function ExploreView({
           </span>
         </div>
 
-        <div className="relative overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
+        <div className="relative h-[300px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
           <MapCanvas
+            key={center ? `explore-${center.lat.toFixed(5)}-${center.lng.toFixed(5)}` : "explore-demo"}
             center={center}
             pins={pins}
+            avatarPosition={center}
             demoLabel="Zona de encuentro conceptual"
-            className="map-live min-h-[260px] w-full"
+            className="map-live h-full w-full"
           />
         </div>
 
