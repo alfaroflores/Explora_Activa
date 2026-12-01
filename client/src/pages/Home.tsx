@@ -18,7 +18,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
-import AvatarSetup, { avatarOptions } from "../features/AvatarSetup";
+import AvatarSetup, { avatarOptions, resolveAvatarSrc, resolvePublicAsset } from "../features/AvatarSetup";
 import BusinessView from "../features/BusinessView";
 import ExploreView from "../features/ExploreView";
 import HistoryView from "../features/HistoryView";
@@ -65,7 +65,7 @@ interface ActiveEventSession {
   mission: Mission;
 }
 
-export const COVER_IMAGE_URL = `${import.meta.env.BASE_URL}exploraactiva-cover.webp`;
+export const COVER_IMAGE_URL = resolvePublicAsset("exploraactiva-cover.webp");
 
 const CameraCoach = lazy(() => import("../features/CameraCoach"));
 const navItems = [
@@ -214,10 +214,7 @@ function AuthPortalModal({
                 </label>
                 <div className="space-y-2">
                   {accounts.map((acc) => {
-                    const av = avatarOptions.find((a) => a.id === acc.profile.avatarKey) ?? avatarOptions[0];
-                    const avSrc = av.src.startsWith("/")
-                      ? `${import.meta.env.BASE_URL}${av.src.slice(1)}`
-                      : av.src;
+                    const avSrc = resolveAvatarSrc(acc.profile.avatarKey);
                     const active = selectedAccountId === acc.id;
                     return (
                       <button
@@ -279,9 +276,7 @@ function AuthPortalModal({
               <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Elige tu avatar</label>
               <div className="mt-2 grid grid-cols-3 gap-2.5">
                 {avatarOptions.map((option) => {
-                  const src = option.src.startsWith("/")
-                    ? `${import.meta.env.BASE_URL}${option.src.slice(1)}`
-                    : option.src;
+                  const src = resolveAvatarSrc(option.id);
                   const isSelected = avatarKey === option.id;
                   return (
                     <button
@@ -294,8 +289,8 @@ function AuthPortalModal({
                           : "border-[#e6e9df] bg-white text-[#60746a]"
                       }`}
                     >
-                      <img src={src} alt={option.label} className="h-12 w-12 rounded-full object-cover" />
-                      <span>{option.label}</span>
+                      <img src={src} alt={option.name} className="h-12 w-12 rounded-full object-cover" />
+                      <span>{option.name}</span>
                     </button>
                   );
                 })}
@@ -574,10 +569,8 @@ function Dashboard({
       ),
     [activities, todayKey]
   );
-  const selectedAvatar = avatarOptions.find((a) => a.id === profile.avatarKey) ?? avatarOptions[0];
-  const avatarSrc = selectedAvatar.src.startsWith("/")
-    ? `${import.meta.env.BASE_URL}${selectedAvatar.src.slice(1)}`
-    : selectedAvatar.src;
+
+  const avatarSrc = resolveAvatarSrc(profile.avatarKey);
 
   const updateProfile = async (displayName: string, avatarKey: AvatarKey) => {
     if (demoMode) {
@@ -604,6 +597,7 @@ function Dashboard({
     title: string;
     durationSeconds: number;
     route: RoutePoint[];
+    distanceMeters?: number;
     eventBadgeKey?: string;
   }) => {
     if (demoMode) {
@@ -619,7 +613,9 @@ function Dashboard({
         activityType: payload.activityType,
         title: payload.title,
         durationSeconds: payload.durationSeconds,
+        distanceMeters: payload.distanceMeters ?? 0,
         route: payload.route,
+        routeData: payload.route,
         createdAt: new Date().toISOString(),
       };
       onUpdateLocalAccount?.((acc) => {
@@ -667,6 +663,7 @@ function Dashboard({
         title: mission.title,
         durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)),
         route: [],
+        distanceMeters: 0,
         eventBadgeKey: mission.specialEvent ? mission.badgeKey : undefined,
       });
       setCameraMission(null);
@@ -800,6 +797,7 @@ function Dashboard({
     title: string;
     durationSeconds: number;
     route: RoutePoint[];
+    distanceMeters?: number;
   }) => completeActivity({ ...data, route: data.route });
 
   const activeTab = navItems.find((item) => item.id === tab)!;
@@ -824,12 +822,15 @@ function Dashboard({
           locationMessage={locationMessage}
           onLocate={locate}
           completedTitles={completedTitles}
+          avatarSrc={avatarSrc}
           onStartMission={startMission}
           onScanEvent={() => setEventScannerOpen(true)}
         />
       );
     }
-    if (tab === "ruta") return <RouteView tracker={tracker} onSave={onSaveRun} />;
+    if (tab === "ruta") {
+      return <RouteView tracker={tracker} avatarSrc={avatarSrc} onSave={onSaveRun} />;
+    }
     if (tab === "misiones") {
       return (
         <div className="space-y-4">
@@ -848,7 +849,7 @@ function Dashboard({
       return !demoMode && activitiesQuery.isLoading ? (
         <LoadingScreen label="Cargando historial…" />
       ) : (
-        <HistoryView activities={activities} />
+        <HistoryView activities={activities} avatarSrc={avatarSrc} />
       );
     }
     if (tab === "perfil") {
