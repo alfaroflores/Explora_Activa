@@ -67,17 +67,27 @@ function loadGoogleMaps() {
   return mapScriptPromise;
 }
 
-function projectPoint(
+// Proyección con escala uniforme para mantener la forma real de la ruta sin deformarla
+function projectUniformPoint(
   point: RoutePoint,
-  bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }
+  box: {
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+    halfSpanLat: number;
+    halfSpanLng: number;
+    midLat: number;
+    midLng: number;
+  }
 ) {
-  const latSpan = Math.max(bounds.maxLat - bounds.minLat, 0.0005);
-  const lngSpan = Math.max(bounds.maxLng - bounds.minLng, 0.0005);
-  const x = ((point.lng - bounds.minLng) / lngSpan) * 76 + 12;
-  const y = (1 - (point.lat - bounds.minLat) / latSpan) * 76 + 12;
+  const normX = (point.lng - (box.midLng - box.halfSpanLng)) / (box.halfSpanLng * 2);
+  const normY = 1 - (point.lat - (box.midLat - box.halfSpanLat)) / (box.halfSpanLat * 2);
+  const x = normX * 72 + 14;
+  const y = normY * 72 + 14;
   return {
-    x: Math.min(90, Math.max(10, x)),
-    y: Math.min(90, Math.max(10, y)),
+    x: Math.min(88, Math.max(12, x)),
+    y: Math.min(88, Math.max(12, y)),
   };
 }
 
@@ -317,19 +327,33 @@ export default function MapCanvas({
       if (pt.lng > maxLng) maxLng = pt.lng;
     }
 
-    const padLat = Math.max((maxLat - minLat) * 0.2, 0.0005);
-    const padLng = Math.max((maxLng - minLng) * 0.2, 0.0005);
+    const midLat = (minLat + maxLat) / 2;
+    const midLng = (minLng + maxLng) / 2;
+    const cosLat = Math.max(0.2, Math.cos((midLat * Math.PI) / 180));
+
+    const spanLat = Math.max((maxLat - minLat) * 1.25, 0.0008);
+    const spanLng = Math.max((maxLng - minLng) * 1.25, 0.0008 / cosLat);
+
+    // Mismo radio geográfico en metros para latitud y longitud para evitar distorsión
+    const halfSpanMeters = Math.max((spanLat * 111320) / 2, (spanLng * 111320 * cosLat) / 2, 55);
+    const halfSpanLat = halfSpanMeters / 111320;
+    const halfSpanLng = halfSpanMeters / (111320 * cosLat);
+
     const box = {
-      minLat: minLat - padLat,
-      maxLat: maxLat + padLat,
-      minLng: minLng - padLng,
-      maxLng: maxLng + padLng,
+      minLat: midLat - halfSpanLat,
+      maxLat: midLat + halfSpanLat,
+      minLng: midLng - halfSpanLng,
+      maxLng: midLng + halfSpanLng,
+      halfSpanLat,
+      halfSpanLng,
+      midLat,
+      midLng,
     };
 
-    const projectedRoute = route.map((pt) => projectPoint(pt, box));
+    const projectedRoute = route.map((pt) => projectUniformPoint(pt, box));
     const currentAvatarPt = liveFocusPoint;
     const projectedAvatar = currentAvatarPt
-      ? projectPoint(currentAvatarPt, box)
+      ? projectUniformPoint(currentAvatarPt, box)
       : null;
 
     return { box, projectedRoute, projectedAvatar };
@@ -342,16 +366,31 @@ export default function MapCanvas({
     liveFocusPoint?.lng,
   ]);
 
+  // Sin parámetro &marker= en OpenStreetMap para que no dibuje un pin por defecto distinto a tu avatar
   const osmEmbedUrl = useMemo(() => {
-    if (!anchorPoint) return null;
+    const centerPt =
+      fallbackGeometry && route.length > 1
+        ? { lat: fallbackGeometry.box.midLat, lng: fallbackGeometry.box.midLng }
+        : anchorPoint;
+    if (!centerPt) return null;
+
+    const deltaLat = fallbackGeometry ? Math.max(fallbackGeometry.box.halfSpanLat, 0.0035) : 0.0035;
+    const deltaLng = fallbackGeometry ? Math.max(fallbackGeometry.box.halfSpanLng, 0.0042) : 0.0042;
+
     return `https://www.openstreetmap.org/export/embed.html?bbox=${(
-      anchorPoint.lng - 0.0055
-    ).toFixed(5)}%2C${(anchorPoint.lat - 0.0042).toFixed(5)}%2C${(
-      anchorPoint.lng + 0.0055
-    ).toFixed(5)}%2C${(
-      anchorPoint.lat + 0.0042
-    ).toFixed(5)}&layer=mapnik&marker=${anchorPoint.lat.toFixed(5)}%2C${anchorPoint.lng.toFixed(5)}`;
-  }, [anchorPoint?.lat, anchorPoint?.lng]);
+      centerPt.lng - deltaLng
+    ).toFixed(5)}%2C${(centerPt.lat - deltaLat).toFixed(5)}%2C${(
+      centerPt.lng + deltaLng
+    ).toFixed(5)}%2C${(centerPt.lat + deltaLat).toFixed(5)}&layer=mapnik`;
+  }, [
+    anchorPoint?.lat,
+    anchorPoint?.lng,
+    fallbackGeometry?.box.midLat,
+    fallbackGeometry?.box.midLng,
+    fallbackGeometry?.box.halfSpanLat,
+    fallbackGeometry?.box.halfSpanLng,
+    route.length,
+  ]);
 
   if (useFallbackMap) {
     const activePin = pins.find((p) => p.id === selectedPinId) ?? pins[0] ?? null;
