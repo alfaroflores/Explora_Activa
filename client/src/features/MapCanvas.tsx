@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Minus, Plus, Crosshair } from "lucide-react";
 import type { RoutePoint } from "./geometry";
 import { resolveAvatarSrc } from "./AvatarSetup";
 
 declare global {
   interface Window {
     google?: typeof google;
+    L?: any;
     __MANUS_CONFIG__?: {
       apiUrl?: string;
       apiBrowserKey?: string;
@@ -17,6 +19,8 @@ export type MapPin = {
   title: string;
   position: RoutePoint;
   kind?: "mission" | "start" | "finish" | "user";
+  inRadar?: boolean;
+  onSelect?: () => void;
 };
 
 type MapCanvasProps = {
@@ -26,68 +30,78 @@ type MapCanvasProps = {
   avatarPosition?: RoutePoint | null;
   avatarSrc?: string;
   followUser?: boolean;
+  radarRadiusMeters?: number;
+  showRadar?: boolean;
   className?: string;
   demoLabel?: string;
 };
 
-let mapScriptPromise: Promise<void> | null = null;
+let leafletPromise: Promise<any> | null = null;
 
-function loadGoogleMaps() {
-  if (window.google?.maps) return Promise.resolve();
-  if (mapScriptPromise) return mapScriptPromise;
+function loadLeaflet(): Promise<any> {
+  if (window.L) return Promise.resolve(window.L);
+  if (leafletPromise) return leafletPromise;
 
-  const config = window.__MANUS_CONFIG__;
-  if (!config?.apiUrl || !config.apiBrowserKey) {
-    return Promise.reject(new Error("El servicio de mapas no está configurado."));
-  }
+  leafletPromise = new Promise((resolve, reject) => {
+    if (!document.querySelector('link[data-explora-leaflet="css"]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.dataset.exploraLeaflet = "css";
+      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+      document.head.appendChild(link);
+    }
 
-  mapScriptPromise = new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      "script[data-explora-maps]"
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[data-explora-leaflet="js"]'
     );
-    if (existing) {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener(
-        "error",
-        () => reject(new Error("No se pudo cargar el mapa.")),
-        { once: true }
-      );
+    if (existingScript) {
+      existingScript.addEventListener("load", () => resolve(window.L), { once: true });
+      existingScript.addEventListener("error", () => reject(new Error("Leaflet error")), {
+        once: true,
+      });
       return;
     }
+
     const script = document.createElement("script");
-    const base = config.apiUrl!.replace(/\/$/, "");
-    const key = encodeURIComponent(config.apiBrowserKey!);
-    script.dataset.exploraMaps = "true";
+    script.dataset.exploraLeaflet = "js";
+    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
     script.async = true;
-    script.src = `${base}/v1/maps/proxy/maps/api/js?key=${key}&v=weekly&libraries=marker,geometry`;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("No se pudo cargar el mapa."));
+    script.onload = () => {
+      if (window.L) resolve(window.L);
+      else reject(new Error("Leaflet no disponible"));
+    };
+    script.onerror = () => reject(new Error("No se pudo cargar Leaflet"));
     document.head.appendChild(script);
   });
-  return mapScriptPromise;
+
+  return leafletPromise;
 }
 
-// Proyección con escala uniforme para mantener la forma real de la ruta sin deformarla
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function projectUniformPoint(
   point: RoutePoint,
   box: {
-    minLat: number;
-    maxLat: number;
-    minLng: number;
-    maxLng: number;
     halfSpanLat: number;
     halfSpanLng: number;
     midLat: number;
     midLng: number;
-  }
+  },
+  zoomScale = 1
 ) {
-  const normX = (point.lng - (box.midLng - box.halfSpanLng)) / (box.halfSpanLng * 2);
-  const normY = 1 - (point.lat - (box.midLat - box.halfSpanLat)) / (box.halfSpanLat * 2);
-  const x = normX * 72 + 14;
-  const y = normY * 72 + 14;
+  const spanLat = (box.halfSpanLat * 2) / zoomScale;
+  const spanLng = (box.halfSpanLng * 2) / zoomScale;
+  const normX = (point.lng - (box.midLng - spanLng / 2)) / spanLng;
+  const normY = 1 - (point.lat - (box.midLat - spanLat / 2)) / spanLat;
   return {
-    x: Math.min(88, Math.max(12, x)),
-    y: Math.min(88, Math.max(12, y)),
+    x: normX * 76 + 12,
+    y: normY * 76 + 12,
   };
 }
 
@@ -98,19 +112,18 @@ export default function MapCanvas({
   avatarPosition,
   avatarSrc,
   followUser = false,
+  radarRadiusMeters = 120,
+  showRadar = false,
   className = "",
   demoLabel = "Zona de demostración · sin ubicación personal",
 }: MapCanvasProps) {
-  const elementRef = useRef<HTMLDivElement>(null);
-  const googleMapRef = useRef<google.maps.Map | null>(null);
-  const googleMarkersRef = useRef<google.maps.Marker[]>([]);
-  const googlePolylineRef = useRef<google.maps.Polyline | null>(null);
-  const googleAvatarMarkerRef = useRef<google.maps.Marker | null>(null);
-  const hasFittedBoundsRef = useRef(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const leafletMapRef = useRef<any>(null);
+  const leafletLayerGroupRef = useRef<any>(null);
+  const hasFittedRouteRef = useRef(false);
 
-  const [useFallbackMap, setUseFallbackMap] = useState(
-    () => !window.__MANUS_CONFIG__?.apiUrl || !window.__MANUS_CONFIG__?.apiBrowserKey
-  );
+  const [useFallbackCanvas, setUseFallbackCanvas] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
 
   const activeAvatarUrl = avatarSrc || resolveAvatarSrc("explorer1");
@@ -119,9 +132,7 @@ export default function MapCanvas({
     if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
       return center;
     }
-    if (route.length > 0) {
-      return route[0];
-    }
+    if (route.length > 0) return route[0];
     if (
       avatarPosition &&
       Number.isFinite(avatarPosition.lat) &&
@@ -159,7 +170,7 @@ export default function MapCanvas({
       pins
         .map(
           (p) =>
-            `${p.id}:${p.kind ?? ""}:${p.position.lat.toFixed(5)},${p.position.lng.toFixed(5)}`
+            `${p.id}:${p.kind ?? ""}:${p.inRadar ? "1" : "0"}:${p.position.lat.toFixed(5)},${p.position.lng.toFixed(5)}`
         )
         .join("|"),
     [pins]
@@ -171,156 +182,166 @@ export default function MapCanvas({
   );
 
   useEffect(() => {
-    if (useFallbackMap || !anchorPoint || !elementRef.current) return;
+    if (useFallbackCanvas || !anchorPoint || !containerRef.current) return;
 
     let cancelled = false;
-    loadGoogleMaps()
-      .then(() => {
-        if (cancelled || !elementRef.current || !window.google?.maps) return;
-        const maps = window.google.maps;
+    loadLeaflet()
+      .then((L) => {
+        if (cancelled || !containerRef.current || !L) return;
 
-        if (!googleMapRef.current) {
-          googleMapRef.current = new maps.Map(elementRef.current, {
-            center: { lat: anchorPoint.lat, lng: anchorPoint.lng },
+        if (!leafletMapRef.current) {
+          leafletMapRef.current = L.map(containerRef.current, {
+            center: [anchorPoint.lat, anchorPoint.lng],
             zoom: 16,
-            mapTypeControl: false,
-            streetViewControl: false,
-            fullscreenControl: true,
+            minZoom: 12,
+            maxZoom: 19,
             zoomControl: true,
           });
+
+          L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap",
+            maxZoom: 19,
+          }).addTo(leafletMapRef.current);
+
+          leafletLayerGroupRef.current = L.layerGroup().addTo(leafletMapRef.current);
         }
 
-        const map = googleMapRef.current;
-
-        googleMarkersRef.current.forEach((m) => m.setMap(null));
-        googleMarkersRef.current = pins.map((pin, index) => {
-          const isUser = pin.kind === "user";
-          return new maps.Marker({
-            map,
-            position: pin.position,
-            title: pin.title,
-            zIndex: isUser ? 900 : 100 + index,
-            ...(isUser
-              ? {
-                  icon: {
-                    path: maps.SymbolPath.CIRCLE,
-                    scale: 8,
-                    fillColor: "#2563eb",
-                    fillOpacity: 1,
-                    strokeColor: "#ffffff",
-                    strokeWeight: 3,
-                  },
-                }
-              : {
-                  label: { text: String(index + 1), color: "#fff", fontWeight: "700" },
-                  ...(pin.kind === "start"
-                    ? { icon: "https://maps.google.com/mapfiles/ms/icons/green-dot.png" }
-                    : {}),
-                  ...(pin.kind === "finish"
-                    ? { icon: "https://maps.google.com/mapfiles/ms/icons/red-dot.png" }
-                    : {}),
-                }),
-          });
-        });
+        const map = leafletMapRef.current;
+        const group = leafletLayerGroupRef.current;
+        group.clearLayers();
 
         if (route.length > 1) {
-          if (!googlePolylineRef.current) {
-            googlePolylineRef.current = new maps.Polyline({
-              path: route,
-              geodesic: true,
-              strokeColor: "#2563eb",
-              strokeOpacity: 0.9,
-              strokeWeight: 5,
-              map,
-            });
-          } else {
-            googlePolylineRef.current.setPath(route);
-            googlePolylineRef.current.setMap(map);
-          }
+          L.polyline(
+            route.map((pt) => [pt.lat, pt.lng]),
+            {
+              color: "#2563eb",
+              weight: 5,
+              opacity: 0.9,
+            }
+          ).addTo(group);
 
-          if (!followUser && !hasFittedBoundsRef.current) {
-            const bounds = new maps.LatLngBounds();
-            route.forEach((point) => bounds.extend(point));
-            map.fitBounds(bounds, 48);
-            hasFittedBoundsRef.current = true;
+          if (!followUser && !hasFittedRouteRef.current) {
+            const bounds = L.latLngBounds(route.map((pt) => [pt.lat, pt.lng]));
+            map.fitBounds(bounds, { padding: [36, 36] });
+            hasFittedRouteRef.current = true;
           }
-        } else {
-          if (googlePolylineRef.current) {
-            googlePolylineRef.current.setMap(null);
-          }
-          if (!hasFittedBoundsRef.current) {
-            map.setCenter({ lat: anchorPoint.lat, lng: anchorPoint.lng });
-            hasFittedBoundsRef.current = true;
-          }
+        } else if (!hasFittedRouteRef.current) {
+          map.setView([anchorPoint.lat, anchorPoint.lng], 16);
+          hasFittedRouteRef.current = true;
         }
+
+        const avatarPt = liveFocusPoint ?? anchorPoint;
+        if (showRadar && avatarPt) {
+          L.circle([avatarPt.lat, avatarPt.lng], {
+            radius: radarRadiusMeters,
+            color: "#15803d",
+            weight: 2,
+            dashArray: "6 6",
+            fillColor: "#22c55e",
+            fillOpacity: 0.14,
+          }).addTo(group);
+        }
+
+        pins.forEach((pin, idx) => {
+          if (pin.kind === "user") return;
+          const isMission = pin.kind === "mission";
+          const insideRadar = Boolean(pin.inRadar);
+
+          const iconHtml = isMission
+            ? `<div style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9999px;font-weight:800;font-size:13px;border:2.5px solid #ffffff;box-shadow:0 4px 10px rgba(0,0,0,.22);background:${
+                insideRadar ? "#16a34a" : "#64748b"
+              };color:#ffffff;cursor:pointer;">${idx}</div>`
+            : `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;font-weight:800;font-size:11px;border:2px solid #ffffff;background:${
+                pin.kind === "start" ? "#059669" : "#dc2626"
+              };color:#ffffff;">${pin.kind === "start" ? "A" : "B"}</div>`;
+
+          const marker = L.marker([pin.position.lat, pin.position.lng], {
+            icon: L.divIcon({
+              html: iconHtml,
+              className: "",
+              iconSize: isMission ? [36, 36] : [28, 28],
+              iconAnchor: isMission ? [18, 18] : [14, 14],
+            }),
+            title: pin.title,
+          });
+
+          marker.on("click", () => {
+            setSelectedPinId(pin.id);
+            pin.onSelect?.();
+          });
+
+          marker.bindPopup(
+            `<strong>${escapeHtml(pin.title)}</strong><br/>${
+              isMission
+                ? insideRadar
+                  ? "Dentro de tu radar · toca para iniciar"
+                  : `Fuera de tu radar (${radarRadiusMeters} m) · acércate`
+                : ""
+            }`
+          );
+
+          marker.addTo(group);
+        });
+
+        if (avatarPt) {
+          const avatarHtml = `<div style="position:relative;width:44px;height:44px;border-radius:9999px;border:3px solid #2563eb;background:#ffffff;overflow:hidden;box-shadow:0 6px 14px rgba(37,99,235,.35);"><img src="${escapeHtml(
+            activeAvatarUrl
+          )}" alt="Tu avatar" style="width:100%;height:100%;object-fit:cover;" /></div>`;
+
+          L.marker([avatarPt.lat, avatarPt.lng], {
+            zIndexOffset: 1000,
+            icon: L.divIcon({
+              html: avatarHtml,
+              className: "",
+              iconSize: [44, 44],
+              iconAnchor: [22, 22],
+            }),
+            title: "Tu ubicación",
+          }).addTo(group);
+        }
+
+        if (followUser && avatarPt) {
+          map.panTo([avatarPt.lat, avatarPt.lng], { animate: true });
+        }
+
+        setTimeout(() => {
+          map.invalidateSize();
+        }, 120);
       })
       .catch(() => {
-        if (!cancelled) setUseFallbackMap(true);
+        if (!cancelled) setUseFallbackCanvas(true);
       });
 
     return () => {
       cancelled = true;
     };
   }, [
-    useFallbackMap,
+    useFallbackCanvas,
     anchorPoint?.lat,
     anchorPoint?.lng,
+    liveFocusPoint?.lat,
+    liveFocusPoint?.lng,
     pinsSignature,
     routeSignature,
     followUser,
-  ]);
-
-  useEffect(() => {
-    if (useFallbackMap || !googleMapRef.current || !window.google?.maps) return;
-    const targetPos = liveFocusPoint;
-    if (!targetPos) return;
-
-    if (followUser) {
-      googleMapRef.current.panTo({ lat: targetPos.lat, lng: targetPos.lng });
-    }
-
-    const maps = window.google.maps;
-    if (!googleAvatarMarkerRef.current) {
-      googleAvatarMarkerRef.current = new maps.Marker({
-        map: googleMapRef.current,
-        position: targetPos,
-        title: "Tu avatar",
-        zIndex: 1100,
-        icon: {
-          url: activeAvatarUrl,
-          scaledSize: new maps.Size(40, 40),
-          anchor: new maps.Point(20, 20),
-        },
-      });
-    } else {
-      googleAvatarMarkerRef.current.setPosition(targetPos);
-      googleAvatarMarkerRef.current.setIcon({
-        url: activeAvatarUrl,
-        scaledSize: new maps.Size(40, 40),
-        anchor: new maps.Point(20, 20),
-      });
-    }
-  }, [
-    useFallbackMap,
-    liveFocusPoint?.lat,
-    liveFocusPoint?.lng,
-    followUser,
+    radarRadiusMeters,
+    showRadar,
     activeAvatarUrl,
   ]);
 
-  const fallbackGeometry = useMemo(() => {
-    const basePoints: RoutePoint[] =
+  const fallbackBox = useMemo(() => {
+    const pts: RoutePoint[] =
       route.length > 0
         ? route
         : [...pins.map((p) => p.position), ...(anchorPoint ? [anchorPoint] : [])];
-    if (basePoints.length === 0) return null;
+    if (pts.length === 0) return null;
 
-    let minLat = basePoints[0].lat;
-    let maxLat = basePoints[0].lat;
-    let minLng = basePoints[0].lng;
-    let maxLng = basePoints[0].lng;
+    let minLat = pts[0].lat;
+    let maxLat = pts[0].lat;
+    let minLng = pts[0].lng;
+    let maxLng = pts[0].lng;
 
-    for (const pt of basePoints) {
+    for (const pt of pts) {
       if (pt.lat < minLat) minLat = pt.lat;
       if (pt.lat > maxLat) maxLat = pt.lat;
       if (pt.lng < minLng) minLng = pt.lng;
@@ -330,210 +351,154 @@ export default function MapCanvas({
     const midLat = (minLat + maxLat) / 2;
     const midLng = (minLng + maxLng) / 2;
     const cosLat = Math.max(0.2, Math.cos((midLat * Math.PI) / 180));
+    const halfSpanMeters = Math.max(
+      ((maxLat - minLat) * 111320) / 2,
+      ((maxLng - minLng) * 111320 * cosLat) / 2,
+      radarRadiusMeters * 1.4,
+      90
+    );
 
-    const spanLat = Math.max((maxLat - minLat) * 1.25, 0.0008);
-    const spanLng = Math.max((maxLng - minLng) * 1.25, 0.0008 / cosLat);
-
-    // Mismo radio geográfico en metros para latitud y longitud para evitar distorsión
-    const halfSpanMeters = Math.max((spanLat * 111320) / 2, (spanLng * 111320 * cosLat) / 2, 55);
-    const halfSpanLat = halfSpanMeters / 111320;
-    const halfSpanLng = halfSpanMeters / (111320 * cosLat);
-
-    const box = {
-      minLat: midLat - halfSpanLat,
-      maxLat: midLat + halfSpanLat,
-      minLng: midLng - halfSpanLng,
-      maxLng: midLng + halfSpanLng,
-      halfSpanLat,
-      halfSpanLng,
+    return {
       midLat,
       midLng,
+      halfSpanLat: halfSpanMeters / 111320,
+      halfSpanLng: halfSpanMeters / (111320 * cosLat),
     };
+  }, [routeSignature, pinsSignature, anchorPoint?.lat, anchorPoint?.lng, radarRadiusMeters]);
 
-    const projectedRoute = route.map((pt) => projectUniformPoint(pt, box));
-    const currentAvatarPt = liveFocusPoint;
-    const projectedAvatar = currentAvatarPt
-      ? projectUniformPoint(currentAvatarPt, box)
-      : null;
+  const activePin = pins.find((p) => p.id === selectedPinId) ?? null;
 
-    return { box, projectedRoute, projectedAvatar };
-  }, [
-    routeSignature,
-    pinsSignature,
-    anchorPoint?.lat,
-    anchorPoint?.lng,
-    liveFocusPoint?.lat,
-    liveFocusPoint?.lng,
-  ]);
-
-  // Sin parámetro &marker= en OpenStreetMap para que no dibuje un pin por defecto distinto a tu avatar
-  const osmEmbedUrl = useMemo(() => {
-    const centerPt =
-      fallbackGeometry && route.length > 1
-        ? { lat: fallbackGeometry.box.midLat, lng: fallbackGeometry.box.midLng }
-        : anchorPoint;
-    if (!centerPt) return null;
-
-    const deltaLat = fallbackGeometry ? Math.max(fallbackGeometry.box.halfSpanLat, 0.0035) : 0.0035;
-    const deltaLng = fallbackGeometry ? Math.max(fallbackGeometry.box.halfSpanLng, 0.0042) : 0.0042;
-
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${(
-      centerPt.lng - deltaLng
-    ).toFixed(5)}%2C${(centerPt.lat - deltaLat).toFixed(5)}%2C${(
-      centerPt.lng + deltaLng
-    ).toFixed(5)}%2C${(centerPt.lat + deltaLat).toFixed(5)}&layer=mapnik`;
-  }, [
-    anchorPoint?.lat,
-    anchorPoint?.lng,
-    fallbackGeometry?.box.midLat,
-    fallbackGeometry?.box.midLng,
-    fallbackGeometry?.box.halfSpanLat,
-    fallbackGeometry?.box.halfSpanLng,
-    route.length,
-  ]);
-
-  if (useFallbackMap) {
-    const activePin = pins.find((p) => p.id === selectedPinId) ?? pins[0] ?? null;
-
+  if (!useFallbackCanvas && anchorPoint) {
     return (
-      <div className={`space-y-2.5 ${className}`}>
+      <div className={`space-y-2 ${className}`}>
         <div
-          className="relative h-[270px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
+          ref={containerRef}
+          className="h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
           role="region"
-          aria-label="Mapa de zona de ExploraActiva"
-        >
-          {osmEmbedUrl ? (
-            <iframe
-              key="osm-static-base"
-              title="Mapa de ubicación actual en OpenStreetMap"
-              src={osmEmbedUrl}
-              className="pointer-events-none h-full w-full border-0"
-              loading="eager"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          ) : (
-            <div
-              className="map-fallback relative h-full w-full"
-              role="img"
-              aria-label="Mapa conceptual de zona de demostración"
-            >
-              <span className="map-demo-label">{demoLabel}</span>
-              <div className="map-path map-path-one" />
-              <div className="map-path map-path-two" />
-              <div className="map-path map-path-three" />
-              <div className="map-water" />
-              <span className="map-park-label">PARQUE</span>
-              {pins.slice(0, 4).map((pin, index) => (
-                <button
-                  type="button"
-                  key={pin.id}
-                  onClick={() => setSelectedPinId(pin.id)}
-                  className={`map-pin map-pin-${index + 1}`}
-                  title={pin.title}
-                >
-                  {index + 1}
-                </button>
-              ))}
-              {pins.length === 0 && <span className="map-pin map-pin-2">1</span>}
-              <span className="map-compass">N ↑</span>
-            </div>
-          )}
-
-          {fallbackGeometry && (
-            <svg
-              viewBox="0 0 100 100"
-              preserveAspectRatio="none"
-              className="pointer-events-none absolute inset-0 z-10 h-full w-full"
-              aria-hidden="true"
-            >
-              {fallbackGeometry.projectedRoute.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#2563eb"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={fallbackGeometry.projectedRoute
-                    .map((p) => `${p.x},${p.y}`)
-                    .join(" ")}
-                />
-              )}
-              {fallbackGeometry.projectedAvatar && (
-                <>
-                  <circle
-                    cx={fallbackGeometry.projectedAvatar.x}
-                    cy={fallbackGeometry.projectedAvatar.y}
-                    r="3.8"
-                    fill="rgba(37, 99, 235, 0.25)"
-                  />
-                  <circle
-                    cx={fallbackGeometry.projectedAvatar.x}
-                    cy={fallbackGeometry.projectedAvatar.y}
-                    r="1.9"
-                    fill="#2563eb"
-                    stroke="#ffffff"
-                    strokeWidth="0.7"
-                  />
-                </>
-              )}
-            </svg>
-          )}
-
-          {fallbackGeometry?.projectedAvatar && (
-            <div
-              className="pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2"
-              style={{
-                position: "absolute",
-                left: `${fallbackGeometry.projectedAvatar.x}%`,
-                top: `${fallbackGeometry.projectedAvatar.y}%`,
-                willChange: "left, top",
-              }}
-              title="Tu avatar"
-            >
-              <img
-                src={activeAvatarUrl}
-                alt="Tu avatar en el mapa"
-                className="h-10 w-10 rounded-full border-2 border-blue-600 bg-white object-cover shadow-md"
-              />
-            </div>
-          )}
-        </div>
-
-        {pins.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 px-1">
-            {pins.slice(0, 4).map((pin, idx) => (
-              <button
-                key={pin.id}
-                type="button"
-                onClick={() => setSelectedPinId(pin.id)}
-                className={`rounded-full px-2.5 py-1 text-xs font-bold transition ${
-                  activePin?.id === pin.id
-                    ? "bg-[#194b3c] text-white"
-                    : "bg-[#f0f5e9] text-[#194b3c] hover:bg-[#e1ecd4]"
-                }`}
-              >
-                {idx + 1}. {pin.title}
-              </button>
-            ))}
-          </div>
-        )}
-
+          aria-label="Mapa interactivo con zoom"
+        />
         {activePin && (
           <div className="rounded-xl bg-[#f7faf3] px-3 py-2 text-xs text-[#53685b]">
-            <strong className="text-[#194b3c]">{activePin.title}:</strong>{" "}
-            {activePin.position.lat.toFixed(5)},{" "}
-            {activePin.position.lng.toFixed(5)}
+            <strong className="text-[#194b3c]">{activePin.title}</strong>
+            {activePin.kind === "mission" && (
+              <span>
+                {" "}
+                — {activePin.inRadar ? "Dentro de tu radar" : "Fuera de tu radar"}
+              </span>
+            )}
           </div>
         )}
       </div>
     );
   }
 
+  const avatarPt = liveFocusPoint ?? anchorPoint;
+  const projectedAvatar =
+    fallbackBox && avatarPt ? projectUniformPoint(avatarPt, fallbackBox, zoomScale) : null;
+  const projectedRoute =
+    fallbackBox && route.length > 0
+      ? route.map((pt) => projectUniformPoint(pt, fallbackBox, zoomScale))
+      : [];
+
   return (
-    <div
-      ref={elementRef}
-      className={`map-live min-h-[270px] w-full ${className}`}
-      aria-label="Mapa interactivo de ExploraActiva"
-    />
+    <div className={`space-y-2 ${className}`}>
+      <div className="relative h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
+        <div className="absolute right-3 top-3 z-30 flex flex-col gap-1.5">
+          <button
+            type="button"
+            onClick={() => setZoomScale((z) => Math.min(2.4, Number((z + 0.25).toFixed(2))))}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#d6ddd0] bg-white text-[#194b3c] shadow"
+            aria-label="Acercar mapa"
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomScale((z) => Math.max(0.65, Number((z - 0.25).toFixed(2))))}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#d6ddd0] bg-white text-[#194b3c] shadow"
+            aria-label="Alejar mapa"
+          >
+            <Minus size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoomScale(1)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#d6ddd0] bg-white text-[#194b3c] shadow"
+            aria-label="Centrar zoom"
+          >
+            <Crosshair size={15} />
+          </button>
+        </div>
+
+        <span className="map-demo-label">{demoLabel}</span>
+
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+          aria-hidden="true"
+        >
+          {projectedRoute.length > 1 && (
+            <polyline
+              fill="none"
+              stroke="#2563eb"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={projectedRoute.map((p) => `${p.x},${p.y}`).join(" ")}
+            />
+          )}
+          {showRadar && projectedAvatar && (
+            <circle
+              cx={projectedAvatar.x}
+              cy={projectedAvatar.y}
+              r={Math.min(34, 18 * zoomScale)}
+              fill="rgba(34, 197, 94, 0.14)"
+              stroke="#15803d"
+              strokeWidth="0.9"
+              strokeDasharray="2.5 2.5"
+            />
+          )}
+        </svg>
+
+        {fallbackBox &&
+          pins
+            .filter((p) => p.kind !== "user")
+            .map((pin, idx) => {
+              const pt = projectUniformPoint(pin.position, fallbackBox, zoomScale);
+              const inside = Boolean(pin.inRadar);
+              return (
+                <button
+                  key={pin.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPinId(pin.id);
+                    pin.onSelect?.();
+                  }}
+                  style={{ left: `${pt.x}%`, top: `${pt.y}%` }}
+                  className={`z-20 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-xs font-extrabold text-white shadow ${
+                    inside ? "bg-green-600" : "bg-slate-500"
+                  }`}
+                  title={pin.title}
+                >
+                  {idx}
+                </button>
+              );
+            })}
+
+        {projectedAvatar && (
+          <div
+            style={{ left: `${projectedAvatar.x}%`, top: `${projectedAvatar.y}%` }}
+            className="pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2"
+          >
+            <img
+              src={activeAvatarUrl}
+              alt="Tu avatar"
+              className="h-10 w-10 rounded-full border-2 border-blue-600 bg-white object-cover shadow-md"
+            />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
