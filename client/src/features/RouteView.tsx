@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import MapCanvas, { type MapPin as RoutePin } from "./MapCanvas";
-import { formatDistance, formatDuration, totalDistance, type RoutePoint } from "./geometry";
+import {
+  formatDistance,
+  formatDuration,
+  totalDistance,
+  type RoutePoint,
+} from "./geometry";
 import { useRouteTracker } from "./useRouteTracker";
 
 type Tracker = ReturnType<typeof useRouteTracker>;
@@ -40,9 +45,11 @@ function safeSeconds(raw: unknown): number {
 
 export default function RouteView({
   tracker,
+  avatarSrc,
   onSave,
 }: {
   tracker: Tracker;
+  avatarSrc?: string;
   onSave: (data: {
     activityType: ActivityKind;
     title: string;
@@ -73,35 +80,52 @@ export default function RouteView({
       return;
     }
     if (finalSecs < 60 && finalMeters < 100) {
-      setNotice("Para que cuente como actividad completa, registra al menos un minuto o 100 metros.");
+      setNotice(
+        "Para que cuente como actividad completa, registra al menos un minuto o 100 metros."
+      );
       return;
     }
     setSaving(true);
     try {
       await onSave({
         activityType,
-        title: activityType === "running" ? "Ruta Activa · Running" : "Ruta Activa · Caminata",
+        title:
+          activityType === "running"
+            ? "Ruta Activa · Running"
+            : "Ruta Activa · Caminata",
         durationSeconds: finalSecs,
         route: cleanRoute,
         distanceMeters: finalMeters,
       });
       tracker.reset();
-      setNotice("Ruta guardada en tu historial privado. ¡Tu actividad ya cuenta para la racha de hoy!");
+      setNotice(
+        "Ruta guardada en tu historial privado. ¡Tu actividad ya cuenta para la racha de hoy!"
+      );
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "No se pudo guardar la ruta.");
+      setNotice(
+        error instanceof Error ? error.message : "No se pudo guardar la ruta."
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const latestPoint = tracker.points.length > 0 ? tracker.points[tracker.points.length - 1] : null;
-  const center = latestPoint ?? tracker.points[0] ?? null;
+  const latestPoint =
+    tracker.points.length > 0
+      ? tracker.points[tracker.points.length - 1]
+      : null;
+  const center = tracker.points[0] ?? latestPoint ?? null;
 
   const pins: RoutePin[] = useMemo(() => {
     if (tracker.points.length === 0) return [];
     const list: RoutePin[] = [];
     if (tracker.points.length > 1) {
-      list.push({ id: "route-start", title: "Inicio", position: tracker.points[0], kind: "start" });
+      list.push({
+        id: "route-start",
+        title: "Inicio",
+        position: tracker.points[0],
+        kind: "start",
+      });
     }
     list.push({
       id: "route-user-blue",
@@ -116,9 +140,12 @@ export default function RouteView({
     <div className="space-y-6">
       <header>
         <span className="ea-kicker">Seguimiento GPS</span>
-        <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c] sm:text-4xl">Ruta Activa</h1>
+        <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c] sm:text-4xl">
+          Ruta Activa
+        </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-          Inicia tu caminata o carrera, detén el cronómetro cuando lo necesites y guarda el trazado para verlo con tu avatar.
+          Inicia tu caminata o carrera, detén el cronómetro cuando lo necesites
+          y guarda el trazado para verlo con tu avatar.
         </p>
       </header>
 
@@ -135,36 +162,49 @@ export default function RouteView({
             <span className="ea-stat-icon">
               <Activity size={20} />
             </span>
-            <h2 className="font-display text-xl font-black text-[#194b3c]">Tu sesión</h2>
+            <h2 className="font-display text-xl font-black text-[#194b3c]">
+              Tu sesión
+            </h2>
           </div>
 
           {!tracker.isActive && tracker.points.length === 0 ? (
             <>
               <p className="mt-4 text-sm text-[#75847b]">
-                Escoge el tipo de recorrido y comienza cuando estés en un lugar seguro.
+                Escoge el tipo de recorrido y comienza cuando estés en un lugar
+                seguro.
               </p>
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   className={`rounded-2xl border p-4 text-left ${
-                    activityType === "walking" ? "border-[#21866b] bg-[#f0f6e9]" : "border-[#e7eae2]"
+                    activityType === "walking"
+                      ? "border-[#21866b] bg-[#f0f6e9]"
+                      : "border-[#e7eae2]"
                   }`}
                   onClick={() => setActivityType("walking")}
                 >
                   <Footprints className="text-[#21866b]" />
-                  <div className="mt-2 font-extrabold text-[#194b3c]">Caminata</div>
+                  <div className="mt-2 font-extrabold text-[#194b3c]">
+                    Caminata
+                  </div>
                   <div className="text-xs text-[#829087]">A tu ritmo</div>
                 </button>
                 <button
                   type="button"
                   className={`rounded-2xl border p-4 text-left ${
-                    activityType === "running" ? "border-[#21866b] bg-[#f0f6e9]" : "border-[#e7eae2]"
+                    activityType === "running"
+                      ? "border-[#21866b] bg-[#f0f6e9]"
+                      : "border-[#e7eae2]"
                   }`}
                   onClick={() => setActivityType("running")}
                 >
                   <Activity className="text-[#21866b]" />
-                  <div className="mt-2 font-extrabold text-[#194b3c]">Running</div>
-                  <div className="text-xs text-[#829087]">Corre con seguridad</div>
+                  <div className="mt-2 font-extrabold text-[#194b3c]">
+                    Running
+                  </div>
+                  <div className="text-xs text-[#829087]">
+                    Corre con seguridad
+                  </div>
                 </button>
               </div>
               <button
@@ -176,7 +216,8 @@ export default function RouteView({
                   tracker.start();
                 }}
               >
-                <Play size={17} /> Iniciar {activityType === "running" ? "running" : "caminata"}
+                <Play size={17} /> Iniciar{" "}
+                {activityType === "running" ? "running" : "caminata"}
               </button>
               <button
                 type="button"
@@ -190,13 +231,17 @@ export default function RouteView({
             <>
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#f5f7ef] p-4">
-                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">Tiempo</div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">
+                    Tiempo
+                  </div>
                   <div className="font-display mt-1 text-3xl font-black tabular-nums text-[#194b3c]">
                     {formatDuration(currentSeconds)}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#f5f7ef] p-4">
-                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">Distancia</div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">
+                    Distancia
+                  </div>
                   <div className="font-display mt-1 text-3xl font-black text-[#194b3c]">
                     {formatDistance(currentDistance)}
                   </div>
@@ -205,10 +250,14 @@ export default function RouteView({
               <div className="mt-4 flex items-center gap-2 text-sm text-[#62756a]">
                 <span
                   className={`h-2.5 w-2.5 rounded-full ${
-                    tracker.isRunning ? "animate-pulse bg-blue-600" : "bg-[#829087]"
+                    tracker.isRunning
+                      ? "animate-pulse bg-blue-600"
+                      : "bg-[#829087]"
                   }`}
                 />
-                {tracker.isRunning ? "GPS y cronómetro activos · Avatar y punto azul siguiéndote" : "Sesión en pausa"}
+                {tracker.isRunning
+                  ? "GPS y cronómetro activos · Avatar siguiéndote"
+                  : "Sesión en pausa"}
               </div>
               {tracker.gpsMessage && (
                 <div className="mt-3 flex items-start gap-2 rounded-xl bg-[#fff7e9] p-3 text-xs text-[#75582f]">
@@ -242,20 +291,26 @@ export default function RouteView({
                 </button>
               </div>
               <p className="mt-3 text-xs leading-5 text-[#839087]">
-                La beta solicita ubicación mientras la sesión está activa. Un recorrido cuenta para la racha al registrar al menos 1 minuto o 100 metros.
+                La beta solicita ubicación mientras la sesión está activa. Un
+                recorrido cuenta para la racha al registrar al menos 1 minuto o
+                100 metros.
               </p>
             </>
           ) : (
             <>
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#f5f7ef] p-4">
-                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">Tiempo</div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">
+                    Tiempo
+                  </div>
                   <div className="font-display mt-1 text-3xl font-black tabular-nums text-[#194b3c]">
                     {formatDuration(currentSeconds)}
                   </div>
                 </div>
                 <div className="rounded-2xl bg-[#f5f7ef] p-4">
-                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">Distancia</div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-[#839087]">
+                    Distancia
+                  </div>
                   <div className="font-display mt-1 text-3xl font-black text-[#194b3c]">
                     {formatDistance(currentDistance)}
                   </div>
@@ -285,7 +340,8 @@ export default function RouteView({
 
           <div className="mt-4 rounded-xl bg-[#f0f6e9] p-3 text-xs leading-5 text-[#617267]">
             <ShieldCheck size={15} className="mr-1 inline text-[#21866b]" />
-            Tu ruta queda privada. El GPS puede desviarse; úsalo como referencia recreativa y guarda el teléfono mientras te desplazas.
+            Tu ruta queda privada. El GPS puede desviarse; úsalo como referencia
+            recreativa y guarda el teléfono mientras te desplazas.
           </div>
         </div>
 
@@ -294,7 +350,9 @@ export default function RouteView({
             <div>
               <span className="ea-kicker">Mapa de ruta</span>
               <p className="font-extrabold text-[#194b3c]">
-                {tracker.points.length > 1 ? "Recorrido en curso" : "Tu trayecto aparecerá aquí"}
+                {tracker.points.length > 1
+                  ? "Recorrido en curso"
+                  : "Tu trayecto aparecerá aquí"}
               </p>
             </div>
             <span className="ea-tag">
@@ -309,16 +367,24 @@ export default function RouteView({
               pins={pins}
               route={tracker.points}
               avatarPosition={latestPoint}
+              avatarSrc={avatarSrc}
+              followUser={tracker.isRunning}
               demoLabel="Mapa de demostración · activa el GPS para registrar"
               className="map-live h-full w-full"
             />
           </div>
-          <p className="px-2 pt-3 text-xs text-[#839087]">Puntos GPS guardados: {tracker.points.length}</p>
+          <p className="px-2 pt-3 text-xs text-[#839087]">
+            Puntos GPS guardados: {tracker.points.length}
+          </p>
         </div>
       </section>
 
       {demoOpen && (
-        <div className="ea-modal-backdrop" role="presentation" onClick={() => setDemoOpen(false)}>
+        <div
+          className="ea-modal-backdrop"
+          role="presentation"
+          onClick={() => setDemoOpen(false)}
+        >
           <section
             className="ea-modal max-w-2xl"
             role="dialog"
@@ -329,11 +395,18 @@ export default function RouteView({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="ea-kicker">Modo de muestra</span>
-                <h2 id="demo-route-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+                <h2
+                  id="demo-route-title"
+                  className="font-display mt-1 text-2xl font-black text-[#194b3c]"
+                >
                   Así se vería una ruta guardada
                 </h2>
               </div>
-              <button className="ea-button ea-button-soft" type="button" onClick={() => setDemoOpen(false)}>
+              <button
+                className="ea-button ea-button-soft"
+                type="button"
+                onClick={() => setDemoOpen(false)}
+              >
                 Cerrar
               </button>
             </div>
@@ -362,12 +435,14 @@ export default function RouteView({
                 center={demoPath[0]}
                 route={demoPath}
                 avatarPosition={demoPath[0]}
+                avatarSrc={avatarSrc}
                 demoLabel="Recorrido simulado · no usa GPS ni se guarda"
                 className="map-live h-full w-full"
               />
             </div>
             <p className="mt-3 text-sm text-[#75847b]">
-              Esta demostración no es una actividad real y no suma puntos ni racha.
+              Esta demostración no es una actividad real y no suma puntos ni
+              racha.
             </p>
           </section>
         </div>
