@@ -4,6 +4,7 @@ import {
   Compass,
   Footprints,
   History,
+  Loader2,
   LogOut,
   Menu,
   MessageSquare,
@@ -32,7 +33,6 @@ import EventQrScanner from "../features/EventQrScanner";
 import { useRouteTracker } from "../features/useRouteTracker";
 import type { RoutePoint } from "../features/geometry";
 import type { ExploraProfile } from "../features/types";
-import { Loader2 } from "lucide-react";
 
 type Tab = "explorar" | "ruta" | "misiones" | "historial" | "perfil" | "planes";
 type AvatarKey = "explorer1" | "explorer2" | "explorer3";
@@ -68,6 +68,7 @@ interface ActiveEventSession {
 export const COVER_IMAGE_URL = resolvePublicAsset("exploraactiva-cover.webp");
 
 const CameraCoach = lazy(() => import("../features/CameraCoach"));
+
 const navItems = [
   { id: "explorar" as const, label: "Explorar", icon: Compass },
   { id: "ruta" as const, label: "Ruta Activa", icon: Footprints },
@@ -112,6 +113,8 @@ function buildNewAccount(displayName: string, email: string, avatarKey: AvatarKe
     email: cleanEmail,
     avatarKey,
     points: 100,
+    totalPoints: 100,
+    totalActivities: 0,
     streakDays: 1,
     badges: ["primer-paso"],
     onboardingComplete: true,
@@ -164,7 +167,7 @@ function AuthPortalModal({
   };
 
   return (
-    <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+    <div data-exercise-modal="true" className="ea-modal-backdrop" role="presentation" onClick={onClose}>
       <section
         className="ea-modal max-w-lg"
         role="dialog"
@@ -233,7 +236,7 @@ function AuthPortalModal({
                           </div>
                         </div>
                         <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#21866b]">
-                          {Number((acc.profile as any).points ?? 0)} pts
+                          {Number((acc.profile as any).totalPoints ?? (acc.profile as any).points ?? 0)} pts
                         </span>
                       </button>
                     );
@@ -329,7 +332,7 @@ function EventDirectModal({
   };
 
   return (
-    <div className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+    <div data-exercise-modal="true" className="ea-modal-backdrop" role="presentation" onClick={onClose}>
       <section
         className="ea-modal max-w-xl"
         role="dialog"
@@ -463,7 +466,7 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
   }, [onClose]);
 
   return (
-    <div className="ea-modal-backdrop ea-celebration-backdrop" role="presentation" onClick={onClose}>
+    <div data-exercise-modal="true" className="ea-modal-backdrop ea-celebration-backdrop" role="presentation" onClick={onClose}>
       <section
         className="ea-celebration"
         role="dialog"
@@ -571,6 +574,18 @@ function Dashboard({
   );
 
   const avatarSrc = resolveAvatarSrc(profile.avatarKey);
+  const hasActiveModal = Boolean(
+    cameraMission || musicMission || eventScannerOpen || activeEventSession || celebrationBadges.length > 0
+  );
+
+  useEffect(() => {
+    if (!hasActiveModal) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasActiveModal]);
 
   const updateProfile = async (displayName: string, avatarKey: AvatarKey) => {
     if (demoMode) {
@@ -621,12 +636,18 @@ function Dashboard({
       onUpdateLocalAccount?.((acc) => {
         const currentBadges = Array.isArray((acc.profile as any).badges) ? (acc.profile as any).badges : [];
         const mergedBadges = Array.from(new Set([...currentBadges, ...earnedBadges]));
+        const prevPoints = Number((acc.profile as any).totalPoints ?? (acc.profile as any).points ?? 0);
+        const nextPoints = prevPoints + 50;
+        const nextTotalActivities = acc.activities.length + 1;
         return {
           ...acc,
           activities: [nextActivity, ...acc.activities],
           profile: {
             ...acc.profile,
-            points: Number((acc.profile as any).points ?? 0) + 50,
+            points: nextPoints,
+            totalPoints: nextPoints,
+            totalActivities: nextTotalActivities,
+            lastActivityDate: getLocalDayKey(new Date()),
             badges: mergedBadges,
           } as ExploraProfile,
         };
@@ -865,107 +886,118 @@ function Dashboard({
   };
 
   return (
-    <div className="ea-shell">
-      <aside className="ea-sidebar">
-        <div className="ea-brand">
-          <span className="ea-brand-mark">
-            <Footprints size={21} />
-          </span>
-          <span className="ea-brand-name">ExploraActiva</span>
-        </div>
-        <nav className="ea-nav" aria-label="Navegación principal">
-          {navItems.map(({ id, label, icon: Icon }) => (
+    <>
+      <div className={`ea-shell ${hasActiveModal ? "pointer-events-none select-none" : ""}`}>
+        <aside className="ea-sidebar">
+          <div className="ea-brand">
+            <span className="ea-brand-mark">
+              <Footprints size={21} />
+            </span>
+            <span className="ea-brand-name">ExploraActiva</span>
+          </div>
+          <nav className="ea-nav" aria-label="Navegación principal">
+            {navItems.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={tab === id && !editProfile ? "active" : ""}
+                onClick={() => changeTab(id)}
+                title={label}
+              >
+                <Icon size={19} />
+                <span className="ea-nav-label">{label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="ea-sidebar-note mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a]">
+            <Shield size={15} className="mb-1 text-[#21866b]" />
+            Beta experimental. Cuida tu privacidad y muévete en lugares seguros.
+          </div>
+        </aside>
+
+        <main className="ea-main">
+          <div className="ea-content">
+            <header className="ea-topbar">
+              <div className="flex items-center gap-3">
+                <button
+                  className="ea-button ea-button-soft !p-2 sm:hidden"
+                  type="button"
+                  onClick={() => setMobileMenuOpen((v) => !v)}
+                  aria-label="Abrir menú"
+                >
+                  <Menu size={19} />
+                </button>
+                <div>
+                  <div className="ea-kicker">{activeTab.label}</div>
+                  <div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil">
+                  <img src={avatarSrc} alt="" className="ea-avatar-mini" />
+                </button>
+                <button
+                  type="button"
+                  className="ea-button ea-button-soft !px-3 !py-2 text-xs"
+                  onClick={() => void logout()}
+                >
+                  <LogOut size={15} />
+                  <span className="hidden sm:inline">Salir</span>
+                </button>
+              </div>
+            </header>
+
+            {mobileMenuOpen && (
+              <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">
+                {navItems.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${
+                      tab === id ? "ea-button-primary" : "ea-button-soft"
+                    }`}
+                    onClick={() => changeTab(id)}
+                  >
+                    <Icon size={15} />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="ea-view-enter">{renderView()}</div>
+          </div>
+        </main>
+
+        <nav className="ea-pill-nav" aria-label="Navegación móvil">
+          {navItems.slice(0, 5).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
-              type="button"
               className={tab === id && !editProfile ? "active" : ""}
               onClick={() => changeTab(id)}
-              title={label}
+              type="button"
             >
               <Icon size={19} />
-              <span className="ea-nav-label">{label}</span>
+              <span>{label.replace("Mi ", "")}</span>
             </button>
           ))}
         </nav>
-        <div className="ea-sidebar-note mt-auto rounded-2xl bg-[#f0f5e9] p-3 text-xs leading-5 text-[#60746a]">
-          <Shield size={15} className="mb-1 text-[#21866b]" />
-          Beta experimental. Cuida tu privacidad y muévete en lugares seguros.
-        </div>
-      </aside>
-
-      <main className="ea-main">
-        <div className="ea-content">
-          <header className="ea-topbar">
-            <div className="flex items-center gap-3">
-              <button
-                className="ea-button ea-button-soft !p-2 sm:hidden"
-                type="button"
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                aria-label="Abrir menú"
-              >
-                <Menu size={19} />
-              </button>
-              <div>
-                <div className="ea-kicker">{activeTab.label}</div>
-                <div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil">
-                <img src={avatarSrc} alt="" className="ea-avatar-mini" />
-              </button>
-              <button
-                type="button"
-                className="ea-button ea-button-soft !px-3 !py-2 text-xs"
-                onClick={() => void logout()}
-              >
-                <LogOut size={15} />
-                <span className="hidden sm:inline">Salir</span>
-              </button>
-            </div>
-          </header>
-
-          {mobileMenuOpen && (
-            <div className="mb-4 grid grid-cols-2 gap-2 rounded-2xl border border-[#e6e9df] bg-white p-2 sm:hidden">
-              {navItems.map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  className={`ea-button !justify-start !rounded-xl !px-3 !py-2 text-xs ${
-                    tab === id ? "ea-button-primary" : "ea-button-soft"
-                  }`}
-                  onClick={() => changeTab(id)}
-                >
-                  <Icon size={15} />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="ea-view-enter">{renderView()}</div>
-        </div>
-      </main>
-
-      <nav className="ea-pill-nav" aria-label="Navegación móvil">
-        {navItems.slice(0, 5).map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            className={tab === id && !editProfile ? "active" : ""}
-            onClick={() => changeTab(id)}
-            type="button"
-          >
-            <Icon size={19} />
-            <span>{label.replace("Mi ", "")}</span>
-          </button>
-        ))}
-      </nav>
+      </div>
 
       {cameraMission && (
-        <div className="ea-modal-backdrop" role="presentation" onClick={() => setCameraMission(null)}>
-          <div className="w-full max-w-xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          data-exercise-modal="true"
+          className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-3 backdrop-blur-xs sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setCameraMission(null)}
+        >
+          <div
+            className="relative z-[10000] my-auto w-full max-w-xl rounded-3xl bg-white p-4 shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <Suspense
               fallback={
-                <div className="ea-modal text-center text-sm font-bold text-[#60746a]">
+                <div className="py-8 text-center text-sm font-bold text-[#60746a]">
                   Preparando el módulo de cámara…
                 </div>
               }
@@ -983,17 +1015,30 @@ function Dashboard({
       )}
 
       {musicMission && (
-        <div className="ea-modal-backdrop" role="presentation" onClick={() => setMusicMission(null)}>
-          <MisionMusical
-            mission={musicMission}
-            onComplete={() => void completeMission(musicMission)}
-            onCancel={() => setMusicMission(null)}
-          />
+        <div
+          data-exercise-modal="true"
+          className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-slate-950/70 p-3 backdrop-blur-xs sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setMusicMission(null)}
+        >
+          <div
+            className="relative z-[10000] my-auto w-full max-w-xl rounded-3xl bg-white p-4 shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MisionMusical
+              mission={musicMission}
+              onComplete={() => void completeMission(musicMission)}
+              onCancel={() => setMusicMission(null)}
+            />
+          </div>
         </div>
       )}
 
       {eventScannerOpen && (
-        <EventQrScanner onDetected={handleEventCode} onClose={() => setEventScannerOpen(false)} />
+        <div data-exercise-modal="true" className="ea-modal-backdrop">
+          <EventQrScanner onDetected={handleEventCode} onClose={() => setEventScannerOpen(false)} />
+        </div>
       )}
 
       {activeEventSession && (
@@ -1012,7 +1057,7 @@ function Dashboard({
           onClose={() => setCelebrationBadges((current) => current.slice(1))}
         />
       )}
-    </div>
+    </>
   );
 }
 
