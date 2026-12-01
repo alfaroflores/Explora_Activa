@@ -3,14 +3,11 @@ import {
   Compass,
   LocateFixed,
   MapPinned,
-  Play,
   QrCode,
   Radar,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import MapCanvas, { type MapPin } from "./MapCanvas";
-import MissionCards from "./MissionCards";
 import { missionPosition, missions, type Mission } from "./missions";
 import type { RoutePoint } from "./geometry";
 
@@ -61,7 +58,7 @@ function generateTrujilloDailyPoints(
   id: string;
   title: string;
   position: RoutePoint;
-  mission?: Mission;
+  mission: Mission;
   inRadar: boolean;
   dist: number | null;
 }[] {
@@ -69,15 +66,25 @@ function generateTrujilloDailyPoints(
     id: string;
     title: string;
     position: RoutePoint;
-    mission?: Mission;
+    mission: Mission;
     inRadar: boolean;
     dist: number | null;
   }[] = [];
 
   missions.forEach((mission, index) => {
     let pos: RoutePoint;
-    if (userCenter && index < 2) {
-      pos = missionPosition(userCenter, index);
+    if (userCenter) {
+      const basePos = missionPosition(userCenter, index);
+      const angle = ((index * 85 + dailySeed * 19) % 360) * (Math.PI / 180);
+      const jitterMeters = index < 3 ? 45 : 85;
+      const dLat = (jitterMeters * Math.cos(angle)) / 111320;
+      const dLng =
+        (jitterMeters * Math.sin(angle)) /
+        (111320 * Math.max(0.3, Math.cos((basePos.lat * Math.PI) / 180)));
+      pos = {
+        lat: userCenter.lat + dLat,
+        lng: userCenter.lng + dLng,
+      };
     } else {
       const zone = TRUJILLO_ZONES[(index + dailySeed) % TRUJILLO_ZONES.length];
       const angle = ((index * 137 + dailySeed * 43) % 360) * (Math.PI / 180);
@@ -133,7 +140,7 @@ export default function ExploreView({
   locationLoading,
   locationMessage,
   onLocate,
-  completedTitles,
+  completedTitles: _completedTitles,
   avatarSrc,
   onStartMission,
   onScanEvent,
@@ -160,22 +167,20 @@ export default function ExploreView({
     [center?.lat, center?.lng, dailySeed]
   );
 
-  const missionEntries = generatedPoints.slice(0, missions.length);
-
-  const handleTryMission = (
+  const handleMapPinClick = (
     mission: Mission,
     inRadar: boolean,
     dist: number | null
   ) => {
     if (!center || dist === null) {
       setRadarNotice(
-        "Activa el GPS para que tu radar mida la distancia a los puntos de Trujillo."
+        "Activa el GPS para medir la distancia desde tu radar y tocar un punto en el mapa."
       );
       return;
     }
     if (!inRadar) {
       setRadarNotice(
-        `"${mission.title}" está a ${dist} m y aún no toca tu radar (${RADAR_RADIUS_METERS} m). Acércate para desbloquearlo.`
+        `"${mission.title}" está a ${dist} m de tu radar (${RADAR_RADIUS_METERS} m). Acércate para desbloquearlo desde el mapa.`
       );
       return;
     }
@@ -201,11 +206,7 @@ export default function ExploreView({
       position: pt.position,
       kind: "mission" as const,
       inRadar: pt.inRadar,
-      onSelect: () => {
-        if (pt.mission) {
-          handleTryMission(pt.mission, pt.inRadar, pt.dist);
-        }
-      },
+      onSelect: () => handleMapPinClick(pt.mission, pt.inRadar, pt.dist),
     })),
   ];
 
@@ -215,12 +216,12 @@ export default function ExploreView({
         <div>
           <span className="ea-kicker">Radar en Trujillo</span>
           <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c] sm:text-4xl">
-            Ejercicios y puntos en Trujillo
+            Explora en Trujillo
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Los puntos de Trujillo se generan automáticamente cada día. Solo
-            puedes iniciar un ejercicio cuando su ícono entra dentro de tu
-            círculo de radar ({RADAR_RADIUS_METERS} m).
+            Los puntos de Trujillo cambian automáticamente cada día. Acércate
+            con tu radar ({RADAR_RADIUS_METERS} m) y toca un ícono en el mapa
+            para realizar el ejercicio.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -298,79 +299,12 @@ export default function ExploreView({
           radarRadiusMeters={RADAR_RADIUS_METERS}
           demoLabel="Mapa de Trujillo"
         />
-
-        <div className="mt-3 rounded-2xl border border-[#e3eadc] bg-[#fafcf7] p-3">
-          <p className="mb-2.5 text-xs font-bold text-[#194b3c]">
-            Ejercicios (toca uno dentro del radar para abrir las opciones e
-            iniciar):
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {missionEntries.map(({ mission, id, dist, inRadar }, index) => {
-              const done = completedTitles.has(mission.title);
-              return (
-                <div
-                  key={`${id}-${index}`}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-[#dce8d2] bg-white px-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-extrabold text-[#194b3c]">
-                      #{index + 1} · {mission.title}
-                    </div>
-                    <div className="text-[11px] text-[#75847b]">
-                      {dist === null
-                        ? "Activa el GPS para medir distancia"
-                        : inRadar
-                        ? `En radar (${dist} m) · Listo para hacer`
-                        : `Fuera del radar (${dist} m) · Acércate`}
-                      {done ? " · Completado hoy" : ""}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!inRadar}
-                    onClick={() => handleTryMission(mission, inRadar, dist)}
-                    className={`ea-button shrink-0 !px-2.5 !py-1.5 text-xs ${
-                      inRadar
-                        ? "ea-button-primary"
-                        : "ea-button-soft cursor-not-allowed opacity-50"
-                    }`}
-                  >
-                    <Play size={13} /> {inRadar ? "Hacer" : "Lejos"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <div>
-            <span className="ea-kicker">Actividades con cámara</span>
-            <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
-              Ejercicios disponibles
-            </h2>
-          </div>
-          <span className="ea-tag">
-            <Sparkles size={13} />
-            {missions.length} ejercicios
-          </span>
-        </div>
-        <MissionCards
-          missions={missions}
-          completedTitles={completedTitles}
-          onStart={(mission) => {
-            const found = missionEntries.find((m) => m.mission.id === mission.id);
-            handleTryMission(mission, Boolean(found?.inRadar), found?.dist ?? null);
-          }}
-        />
       </section>
 
       <div className="rounded-2xl border border-[#dce8d2] bg-[#f0f5e9] px-4 py-3 text-xs leading-5 text-[#5f7466]">
         <Compass size={14} className="mr-1 inline text-[#21866b]" />
-        Muévete con precaución por Trujillo y detente en un espacio seguro para
-        realizar cada ejercicio.
+        Muévete con precaución por Trujillo y consulta el menú{" "}
+        <strong>Misiones</strong> cuando quieras ver el catálogo completo.
       </div>
     </div>
   );
