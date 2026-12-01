@@ -61,13 +61,13 @@ function loadGoogleMaps() {
 }
 
 function projectPoint(point: RoutePoint, bounds: { minLat: number; maxLat: number; minLng: number; maxLng: number }) {
-  const latSpan = Math.max(bounds.maxLat - bounds.minLat, 0.0004);
-  const lngSpan = Math.max(bounds.maxLng - bounds.minLng, 0.0004);
+  const latSpan = Math.max(bounds.maxLat - bounds.minLat, 0.0005);
+  const lngSpan = Math.max(bounds.maxLng - bounds.minLng, 0.0005);
   const x = ((point.lng - bounds.minLng) / lngSpan) * 76 + 12;
   const y = (1 - (point.lat - bounds.minLat) / latSpan) * 76 + 12;
   return {
-    x: Math.min(92, Math.max(8, x)),
-    y: Math.min(92, Math.max(8, y)),
+    x: Math.min(90, Math.max(10, x)),
+    y: Math.min(90, Math.max(10, y)),
   };
 }
 
@@ -85,7 +85,7 @@ export default function MapCanvas({
   const googleMarkersRef = useRef<google.maps.Marker[]>([]);
   const googlePolylineRef = useRef<google.maps.Polyline | null>(null);
   const googleAvatarMarkerRef = useRef<google.maps.Marker | null>(null);
-  const hasFittedBoundsRef = useRef(false);
+  const hasInitializedMapRef = useRef(false);
 
   const [useFallbackMap, setUseFallbackMap] = useState(
     () => !window.__MANUS_CONFIG__?.apiUrl || !window.__MANUS_CONFIG__?.apiBrowserKey
@@ -93,10 +93,36 @@ export default function MapCanvas({
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
 
   const activeAvatarUrl = avatarSrc || resolveAvatarSrc("explorer1");
-  const focusPoint = avatarPosition ?? center ?? route[route.length - 1] ?? route[0] ?? null;
+
+  // Centro base estable para evitar recargar el mapa en cada paso de animación
+  const anchorPoint = useMemo<RoutePoint | null>(() => {
+    if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+      return center;
+    }
+    if (route.length > 0) {
+      return route[0];
+    }
+    if (avatarPosition && Number.isFinite(avatarPosition.lat) && Number.isFinite(avatarPosition.lng)) {
+      return avatarPosition;
+    }
+    return null;
+  }, [center?.lat, center?.lng, route.length, avatarPosition?.lat, avatarPosition?.lng]);
+
+  const pinsSignature = useMemo(
+    () =>
+      pins
+        .map((p) => `${p.id}:${p.kind ?? ""}:${p.position.lat.toFixed(5)},${p.position.lng.toFixed(5)}`)
+        .join("|"),
+    [pins]
+  );
+
+  const routeSignature = useMemo(
+    () => route.map((pt) => `${pt.lat.toFixed(5)},${pt.lng.toFixed(5)}`).join(";"),
+    [route]
+  );
 
   useEffect(() => {
-    if (useFallbackMap || !focusPoint || !elementRef.current) return;
+    if (useFallbackMap || !anchorPoint || !elementRef.current) return;
 
     let cancelled = false;
     loadGoogleMaps()
@@ -106,15 +132,15 @@ export default function MapCanvas({
 
         if (!googleMapRef.current) {
           googleMapRef.current = new maps.Map(elementRef.current, {
-            center: { lat: focusPoint.lat, lng: focusPoint.lng },
+            center: { lat: anchorPoint.lat, lng: anchorPoint.lng },
             zoom: 16,
             mapTypeControl: false,
             streetViewControl: false,
             fullscreenControl: true,
             zoomControl: true,
           });
-        } else {
-          googleMapRef.current.panTo({ lat: focusPoint.lat, lng: focusPoint.lng });
+        } else if (!hasInitializedMapRef.current) {
+          googleMapRef.current.setCenter({ lat: anchorPoint.lat, lng: anchorPoint.lng });
         }
 
         const map = googleMapRef.current;
@@ -131,7 +157,7 @@ export default function MapCanvas({
               ? {
                   icon: {
                     path: maps.SymbolPath.CIRCLE,
-                    scale: 9,
+                    scale: 8,
                     fillColor: "#2563eb",
                     fillOpacity: 1,
                     strokeColor: "#ffffff",
@@ -160,38 +186,20 @@ export default function MapCanvas({
             googlePolylineRef.current.setPath(route);
             googlePolylineRef.current.setMap(map);
           }
-          if (!hasFittedBoundsRef.current) {
+
+          if (!hasInitializedMapRef.current) {
             const bounds = new maps.LatLngBounds();
             route.forEach((point) => bounds.extend(point));
             map.fitBounds(bounds, 48);
-            hasFittedBoundsRef.current = true;
+            hasInitializedMapRef.current = true;
           }
-        } else if (googlePolylineRef.current) {
-          googlePolylineRef.current.setMap(null);
-        }
-
-        const avatarPos = avatarPosition ?? focusPoint;
-        if (avatarPos) {
-          if (!googleAvatarMarkerRef.current) {
-            googleAvatarMarkerRef.current = new maps.Marker({
-              map,
-              position: avatarPos,
-              title: "Tu avatar",
-              zIndex: 1100,
-              icon: {
-                url: activeAvatarUrl,
-                scaledSize: new maps.Size(38, 38),
-                anchor: new maps.Point(19, 19),
-              },
-            });
-          } else {
-            googleAvatarMarkerRef.current.setPosition(avatarPos);
-            googleAvatarMarkerRef.current.setIcon({
-              url: activeAvatarUrl,
-              scaledSize: new maps.Size(38, 38),
-              anchor: new maps.Point(19, 19),
-            });
-            googleAvatarMarkerRef.current.setMap(map);
+        } else {
+          if (googlePolylineRef.current) {
+            googlePolylineRef.current.setMap(null);
+          }
+          if (!hasInitializedMapRef.current) {
+            map.setCenter({ lat: anchorPoint.lat, lng: anchorPoint.lng });
+            hasInitializedMapRef.current = true;
           }
         }
       })
@@ -202,31 +210,61 @@ export default function MapCanvas({
     return () => {
       cancelled = true;
     };
-  }, [useFallbackMap, focusPoint?.lat, focusPoint?.lng, pins, route, avatarPosition?.lat, avatarPosition?.lng, activeAvatarUrl]);
+  }, [useFallbackMap, anchorPoint?.lat, anchorPoint?.lng, pinsSignature, routeSignature]);
 
+  useEffect(() => {
+    if (useFallbackMap || !googleMapRef.current || !window.google?.maps) return;
+    const targetPos = avatarPosition ?? anchorPoint;
+    if (!targetPos) return;
+
+    const maps = window.google.maps;
+    if (!googleAvatarMarkerRef.current) {
+      googleAvatarMarkerRef.current = new maps.Marker({
+        map: googleMapRef.current,
+        position: targetPos,
+        title: "Tu avatar",
+        zIndex: 1100,
+        icon: {
+          url: activeAvatarUrl,
+          scaledSize: new maps.Size(38, 38),
+          anchor: new maps.Point(19, 19),
+        },
+      });
+    } else {
+      googleAvatarMarkerRef.current.setPosition(targetPos);
+      googleAvatarMarkerRef.current.setIcon({
+        url: activeAvatarUrl,
+        scaledSize: new maps.Size(38, 38),
+        anchor: new maps.Point(19, 19),
+      });
+    }
+  }, [useFallbackMap, avatarPosition?.lat, avatarPosition?.lng, anchorPoint?.lat, anchorPoint?.lng, activeAvatarUrl]);
+
+  // Envolvente fija de la ruta completa para que el mapa base nunca salte ni parpadee
   const fallbackGeometry = useMemo(() => {
-    const allPoints: RoutePoint[] = [
-      ...route,
-      ...pins.map((p) => p.position),
-      ...(avatarPosition ? [avatarPosition] : []),
-      ...(center ? [center] : []),
-    ];
-    if (allPoints.length === 0) return null;
+    const basePoints: RoutePoint[] =
+      route.length > 0
+        ? route
+        : [
+            ...pins.map((p) => p.position),
+            ...(anchorPoint ? [anchorPoint] : []),
+          ];
+    if (basePoints.length === 0) return null;
 
-    let minLat = allPoints[0].lat;
-    let maxLat = allPoints[0].lat;
-    let minLng = allPoints[0].lng;
-    let maxLng = allPoints[0].lng;
+    let minLat = basePoints[0].lat;
+    let maxLat = basePoints[0].lat;
+    let minLng = basePoints[0].lng;
+    let maxLng = basePoints[0].lng;
 
-    for (const pt of allPoints) {
+    for (const pt of basePoints) {
       if (pt.lat < minLat) minLat = pt.lat;
       if (pt.lat > maxLat) maxLat = pt.lat;
       if (pt.lng < minLng) minLng = pt.lng;
       if (pt.lng > maxLng) maxLng = pt.lng;
     }
 
-    const padLat = Math.max((maxLat - minLat) * 0.18, 0.0004);
-    const padLng = Math.max((maxLng - minLng) * 0.18, 0.0004);
+    const padLat = Math.max((maxLat - minLat) * 0.2, 0.0005);
+    const padLng = Math.max((maxLng - minLng) * 0.2, 0.0005);
     const box = {
       minLat: minLat - padLat,
       maxLat: maxLat + padLat,
@@ -235,24 +273,24 @@ export default function MapCanvas({
     };
 
     const projectedRoute = route.map((pt) => projectPoint(pt, box));
-    const projectedAvatar = avatarPosition
-      ? projectPoint(avatarPosition, box)
-      : center
-      ? projectPoint(center, box)
-      : null;
+    const currentAvatarPt = avatarPosition ?? anchorPoint;
+    const projectedAvatar = currentAvatarPt ? projectPoint(currentAvatarPt, box) : null;
 
     return { box, projectedRoute, projectedAvatar };
-  }, [route, pins, avatarPosition, center]);
+  }, [routeSignature, pinsSignature, anchorPoint?.lat, anchorPoint?.lng, avatarPosition?.lat, avatarPosition?.lng]);
+
+  // URL del mapa base estable (solo depende del punto ancla inicial, nunca del avance paso a paso)
+  const osmEmbedUrl = useMemo(() => {
+    if (!anchorPoint) return null;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${(anchorPoint.lng - 0.006).toFixed(5)}%2C${(
+      anchorPoint.lat - 0.0045
+    ).toFixed(5)}%2C${(anchorPoint.lng + 0.006).toFixed(5)}%2C${(
+      anchorPoint.lat + 0.0045
+    ).toFixed(5)}&layer=mapnik&marker=${anchorPoint.lat.toFixed(5)}%2C${anchorPoint.lng.toFixed(5)}`;
+  }, [anchorPoint?.lat, anchorPoint?.lng]);
 
   if (useFallbackMap) {
     const activePin = pins.find((p) => p.id === selectedPinId) ?? pins[0] ?? null;
-    const osmEmbedUrl = focusPoint
-      ? `https://www.openstreetmap.org/export/embed.html?bbox=${(focusPoint.lng - 0.006).toFixed(5)}%2C${(
-          focusPoint.lat - 0.0045
-        ).toFixed(5)}%2C${(focusPoint.lng + 0.006).toFixed(5)}%2C${(focusPoint.lat + 0.0045).toFixed(
-          5
-        )}&layer=mapnik&marker=${focusPoint.lat.toFixed(5)}%2C${focusPoint.lng.toFixed(5)}`
-      : null;
 
     return (
       <div className={`space-y-2.5 ${className}`}>
@@ -263,9 +301,10 @@ export default function MapCanvas({
         >
           {osmEmbedUrl ? (
             <iframe
+              key="osm-static-base"
               title="Mapa de ubicación actual en OpenStreetMap"
               src={osmEmbedUrl}
-              className="h-full w-full border-0"
+              className="pointer-events-none h-full w-full border-0"
               loading="eager"
               referrerPolicy="no-referrer-when-downgrade"
             />
@@ -308,7 +347,7 @@ export default function MapCanvas({
                 <polyline
                   fill="none"
                   stroke="#2563eb"
-                  strokeWidth="1.4"
+                  strokeWidth="1.6"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   points={fallbackGeometry.projectedRoute.map((p) => `${p.x},${p.y}`).join(" ")}
@@ -319,13 +358,13 @@ export default function MapCanvas({
                   <circle
                     cx={fallbackGeometry.projectedAvatar.x}
                     cy={fallbackGeometry.projectedAvatar.y}
-                    r="3.6"
-                    fill="rgba(37, 99, 235, 0.25)"
+                    r="3.4"
+                    fill="rgba(37, 99, 235, 0.22)"
                   />
                   <circle
                     cx={fallbackGeometry.projectedAvatar.x}
                     cy={fallbackGeometry.projectedAvatar.y}
-                    r="1.9"
+                    r="1.8"
                     fill="#2563eb"
                     stroke="#ffffff"
                     strokeWidth="0.7"
@@ -337,22 +376,20 @@ export default function MapCanvas({
 
           {fallbackGeometry?.projectedAvatar && (
             <div
-              className="pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2 transition-all duration-200"
+              className="pointer-events-none z-20 -translate-x-1/2 -translate-y-1/2"
               style={{
                 position: "absolute",
                 left: `${fallbackGeometry.projectedAvatar.x}%`,
                 top: `${fallbackGeometry.projectedAvatar.y}%`,
+                willChange: "left, top",
               }}
               title="Tu avatar"
             >
-              <div className="relative flex items-center justify-center">
-                <span className="absolute h-10 w-10 animate-ping rounded-full bg-blue-500/30" />
-                <img
-                  src={activeAvatarUrl}
-                  alt="Tu avatar en el mapa"
-                  className="relative h-9 w-9 rounded-full border-2 border-blue-600 bg-white object-cover shadow-md"
-                />
-              </div>
+              <img
+                src={activeAvatarUrl}
+                alt="Tu avatar en el mapa"
+                className="h-9 w-9 rounded-full border-2 border-blue-600 bg-white object-cover shadow-md"
+              />
             </div>
           )}
         </div>
