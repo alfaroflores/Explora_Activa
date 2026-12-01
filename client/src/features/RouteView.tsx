@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   StopCircle,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import MapCanvas, { type MapPin as RoutePin } from "./MapCanvas";
 import { formatDistance, formatDuration, totalDistance, type RoutePoint } from "./geometry";
 import { useRouteTracker } from "./useRouteTracker";
@@ -97,20 +97,20 @@ export default function RouteView({
   const latestPoint = tracker.points.length > 0 ? tracker.points[tracker.points.length - 1] : null;
   const center = latestPoint ?? tracker.points[0] ?? null;
 
-  const pins: RoutePin[] =
-    tracker.points.length > 0
-      ? [
-          ...(tracker.points.length > 1
-            ? [{ id: "route-start", title: "Inicio", position: tracker.points[0], kind: "start" as const }]
-            : []),
-          {
-            id: "route-user-blue",
-            title: "Tu ubicación actual",
-            position: tracker.points[tracker.points.length - 1],
-            kind: "user" as RoutePin["kind"],
-          },
-        ]
-      : [];
+  const pins: RoutePin[] = useMemo(() => {
+    if (tracker.points.length === 0) return [];
+    const list: RoutePin[] = [];
+    if (tracker.points.length > 1) {
+      list.push({ id: "route-start", title: "Inicio", position: tracker.points[0], kind: "start" });
+    }
+    list.push({
+      id: "route-user-blue",
+      title: "Tu ubicación actual",
+      position: tracker.points[tracker.points.length - 1],
+      kind: "user",
+    });
+    return list;
+  }, [tracker.points]);
 
   return (
     <div className="space-y-6">
@@ -208,7 +208,7 @@ export default function RouteView({
                     tracker.isRunning ? "animate-pulse bg-blue-600" : "bg-[#829087]"
                   }`}
                 />
-                {tracker.isRunning ? "GPS y cronómetro activos · Punto azul siguiéndote" : "Sesión en pausa"}
+                {tracker.isRunning ? "GPS y cronómetro activos · Avatar y punto azul siguiéndote" : "Sesión en pausa"}
               </div>
               {tracker.gpsMessage && (
                 <div className="mt-3 flex items-start gap-2 rounded-xl bg-[#fff7e9] p-3 text-xs text-[#75582f]">
@@ -304,7 +304,7 @@ export default function RouteView({
           </div>
           <div className="h-[360px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
             <MapCanvas
-              key={`route-${tracker.isActive ? "live" : "idle"}-${tracker.points.length}`}
+              key="route-live-canvas"
               center={center}
               pins={pins}
               route={tracker.points}
