@@ -10,7 +10,10 @@ export interface DanceYoutubeTrack {
   embedUrl: string;
 }
 
-const RANDOM_DANCE_TRACKS: DanceYoutubeTrack[] = [
+const CHOREO_VIDEO_ID = "odCjQ12AG9A";
+const CYCLE_STORAGE_KEY = "explora_activa_dance_cycle_v1";
+
+const ALL_DANCE_TRACKS: DanceYoutubeTrack[] = [
   {
     id: "baile-1",
     label: "Pista de baile #1",
@@ -40,11 +43,11 @@ const RANDOM_DANCE_TRACKS: DanceYoutubeTrack[] = [
     embedUrl: "https://www.youtube.com/embed/xeh46HWGaOs?autoplay=1&loop=1&playlist=xeh46HWGaOs",
   },
   {
-    id: "baile-5",
-    label: "Pista de baile #5",
-    videoId: "odCjQ12AG9A",
-    watchUrl: "https://www.youtube.com/watch?v=odCjQ12AG9A",
-    embedUrl: "https://www.youtube.com/embed/odCjQ12AG9A?autoplay=1&loop=1&playlist=odCjQ12AG9A",
+    id: "baile-5-coreo",
+    label: "Coreografía de baile (Movible)",
+    videoId: CHOREO_VIDEO_ID,
+    watchUrl: `https://www.youtube.com/watch?v=${CHOREO_VIDEO_ID}`,
+    embedUrl: `https://www.youtube.com/embed/${CHOREO_VIDEO_ID}?autoplay=1&loop=1&playlist=${CHOREO_VIDEO_ID}`,
   },
   {
     id: "baile-6",
@@ -62,6 +65,41 @@ const QR_EVENT_DANCE_TRACK: DanceYoutubeTrack = {
   watchUrl: "https://www.youtube.com/watch?v=Td_RlqNzVBo",
   embedUrl: "https://www.youtube.com/embed/Td_RlqNzVBo?autoplay=1&loop=1&playlist=Td_RlqNzVBo",
 };
+
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// Genera una cola sin repetir en la que odCjQ12AG9A aparece en la posición 2 o 3 (índice 1 o 2)
+function buildBalancedDanceQueue(): string[] {
+  const others = shuffleArray(
+    ALL_DANCE_TRACKS.filter((t) => t.videoId !== CHOREO_VIDEO_ID).map((t) => t.videoId)
+  );
+  const targetSlot = Math.random() < 0.5 ? 1 : 2; // 2º o 3º lugar
+  const queue = [...others];
+  queue.splice(targetSlot, 0, CHOREO_VIDEO_ID);
+  return queue;
+}
+
+function pickNextDanceTrackId(): string {
+  try {
+    const raw = window.localStorage.getItem(CYCLE_STORAGE_KEY);
+    let queue: string[] = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(queue) || queue.length === 0) {
+      queue = buildBalancedDanceQueue();
+    }
+    const nextId = queue.shift() ?? CHOREO_VIDEO_ID;
+    window.localStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(queue));
+    return nextId;
+  } catch {
+    return CHOREO_VIDEO_ID;
+  }
+}
 
 export default function MisionMusical({
   mission,
@@ -85,8 +123,12 @@ export default function MisionMusical({
     if (isQrDanceEvent) {
       return QR_EVENT_DANCE_TRACK;
     }
-    const randomIndex = Math.floor(Math.random() * RANDOM_DANCE_TRACKS.length);
-    return RANDOM_DANCE_TRACKS[randomIndex];
+    const chosenId = pickNextDanceTrackId();
+    return (
+      ALL_DANCE_TRACKS.find((t) => t.videoId === chosenId) ??
+      ALL_DANCE_TRACKS.find((t) => t.videoId === CHOREO_VIDEO_ID) ??
+      ALL_DANCE_TRACKS[0]
+    );
   }, [isQrDanceEvent, mission.id]);
 
   const [started, setStarted] = useState(false);
@@ -189,7 +231,7 @@ export default function MisionMusical({
       <header className="flex items-start justify-between gap-3">
         <div>
           <span className="ea-kicker">
-            {isQrDanceEvent ? "Evento de baile QR" : "Baile libre · Música aleatoria"}
+            {isQrDanceEvent ? "Evento de baile QR" : "Baile libre · Secuencia aleatoria"}
           </span>
           <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
             {mission.title}
@@ -197,7 +239,7 @@ export default function MisionMusical({
           <p className="mt-1 text-xs text-[#66786e]">
             {isQrDanceEvent
               ? "Video asignado para todos los participantes del QR."
-              : `Música elegida al azar para esta sesión: ${selectedTrack.label}`}
+              : `Pista de esta ronda: ${selectedTrack.label}`}
           </p>
         </div>
         <button
