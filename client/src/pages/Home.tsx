@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Award,
   Compass,
@@ -79,6 +79,21 @@ const navItems = [
 ];
 
 const AUTH_STORAGE_KEY = "explora_activa_local_auth_v2";
+
+function applyFavicon(iconUrl: string) {
+  if (!iconUrl) return;
+  const rels = ["icon", "shortcut icon", "apple-touch-icon"];
+  rels.forEach((rel) => {
+    let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = rel;
+      document.head.appendChild(link);
+    }
+    link.type = "image/webp";
+    link.href = iconUrl;
+  });
+}
 
 function loadAuthStore(): LocalAuthStore {
   try {
@@ -552,6 +567,7 @@ function Dashboard({
   const [missionStart, setMissionStart] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [celebrationBadges, setCelebrationBadges] = useState<string[]>([]);
+  const watchIdRef = useRef<number | null>(null);
   const tracker = useRouteTracker();
   const utils = trpc.useUtils();
   const activitiesQuery = trpc.explora.activities.useQuery(undefined, { enabled: !demoMode, retry: false });
@@ -586,6 +602,15 @@ function Dashboard({
       document.body.style.overflow = prevOverflow;
     };
   }, [hasActiveModal]);
+
+  // Limpia seguimiento GPS al desmontar
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
+  }, []);
 
   const updateProfile = async (displayName: string, avatarKey: AvatarKey) => {
     if (demoMode) {
@@ -788,28 +813,44 @@ function Dashboard({
     if (eventCode) handleEventCode(`${window.location.origin}/?event=${encodeURIComponent(eventCode)}`);
   }, []);
 
+  // Seguimiento GPS continuo en tiempo real al moverse
   const locate = () => {
     if (!navigator.geolocation) {
       setLocationMessage("Este navegador no ofrece ubicación GPS.");
       return;
     }
     setLocationLoading(true);
-    setLocationMessage("Solicitando ubicación GPS desde el navegador…");
-    navigator.geolocation.getCurrentPosition(
+    setLocationMessage("Activando seguimiento GPS en tiempo real…");
+
+    if (watchIdRef.current !== null) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        setLocation({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+        });
         setLocationLoading(false);
-        setLocationMessage("Ubicación GPS actualizada. Revisa qué zonas de encuentro están cerca.");
+        setLocationMessage(
+          "GPS activo en tiempo real: tu avatar y tu radar se moverán contigo al caminar."
+        );
       },
       (err) => {
         setLocationLoading(false);
         setLocationMessage(
           err.code === err.PERMISSION_DENIED
-            ? "Permiso de ubicación denegado. Activa el GPS para verificar la distancia a la zona de encuentro."
+            ? "Permiso de ubicación denegado. Activa el GPS para seguir tu movimiento en el mapa."
             : "No se pudo obtener una ubicación precisa."
         );
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      }
     );
   };
 
@@ -1071,6 +1112,10 @@ export default function Home() {
     retry: false,
   });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
+
+  useEffect(() => {
+    applyFavicon(COVER_IMAGE_URL);
+  }, []);
 
   const updateStore = (updater: (prev: LocalAuthStore) => LocalAuthStore) => {
     setAuthStore((prev) => {
