@@ -9,14 +9,8 @@ export interface DanceMusicTrack {
   youtubeEmbedUrl: string;
 }
 
-// Pistas movibles para bailar (sin botón manual de cambio ni tono sintetizado)
+// Pistas movibles para bailar (sin "Ritmo Tropical Activo" ni botón manual de cambio)
 const DANCE_MUSIC_TRACKS: DanceMusicTrack[] = [
-  {
-    id: "movible-1",
-    title: "Ritmo Tropical Activo · Baile Movible",
-    youtubeUrl: "https://www.youtube.com/watch?v=kJQP7kiw5Fk",
-    youtubeEmbedUrl: "https://www.youtube.com/embed/kJQP7kiw5Fk?autoplay=1&loop=1",
-  },
   {
     id: "movible-2",
     title: "Uptown Dance Groove · Baile Movible",
@@ -186,7 +180,7 @@ export default function MisionMusical({
           autoPlay
           playsInline
           muted
-          className="h-48 w-full -scale-x-100 object-cover sm:h-56"
+          className="h-44 w-full -scale-x-100 object-cover sm:h-52"
         />
         <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
           <Volume2 size={14} className="text-emerald-400" />
@@ -236,7 +230,7 @@ export default function MisionMusical({
             title={selectedTrack.title}
             allow="autoplay; encrypted-media"
             allowFullScreen
-            className="h-52 w-full rounded-xl border-0 sm:h-64"
+            className="h-64 w-full rounded-xl border-0 sm:h-80"
           />
         </div>
       )}
