@@ -115,7 +115,7 @@ export default function MapCanvas({
   radarRadiusMeters = 120,
   showRadar = false,
   className = "",
-  demoLabel = "Zona de demostración · sin ubicación personal",
+  demoLabel = "Mapa de Trujillo",
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const leafletMapRef = useRef<any>(null);
@@ -128,56 +128,45 @@ export default function MapCanvas({
 
   const activeAvatarUrl = avatarSrc || resolveAvatarSrc("explorer1");
 
+  const validAvatarPos =
+    avatarPosition &&
+    Number.isFinite(avatarPosition.lat) &&
+    Number.isFinite(avatarPosition.lng)
+      ? avatarPosition
+      : null;
+
   const anchorPoint = useMemo<RoutePoint | null>(() => {
+    if (validAvatarPos && followUser) return validAvatarPos;
     if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
       return center;
     }
     if (route.length > 0) return route[0];
-    if (
-      avatarPosition &&
-      Number.isFinite(avatarPosition.lat) &&
-      Number.isFinite(avatarPosition.lng)
-    ) {
-      return avatarPosition;
-    }
+    if (validAvatarPos) return validAvatarPos;
     return null;
   }, [
+    validAvatarPos?.lat,
+    validAvatarPos?.lng,
+    followUser,
     center?.lat,
     center?.lng,
     route.length,
-    avatarPosition?.lat,
-    avatarPosition?.lng,
   ]);
 
-  const liveFocusPoint = useMemo<RoutePoint | null>(() => {
-    if (
-      avatarPosition &&
-      Number.isFinite(avatarPosition.lat) &&
-      Number.isFinite(avatarPosition.lng)
-    ) {
-      return avatarPosition;
-    }
-    return anchorPoint;
-  }, [
-    avatarPosition?.lat,
-    avatarPosition?.lng,
-    anchorPoint?.lat,
-    anchorPoint?.lng,
-  ]);
+  const liveFocusPoint = validAvatarPos ?? anchorPoint;
 
   const pinsSignature = useMemo(
     () =>
       pins
         .map(
           (p) =>
-            `${p.id}:${p.kind ?? ""}:${p.inRadar ? "1" : "0"}:${p.position.lat.toFixed(5)},${p.position.lng.toFixed(5)}`
+            `${p.id}:${p.kind ?? ""}:${p.inRadar ? "1" : "0"}:${p.position.lat.toFixed(6)},${p.position.lng.toFixed(6)}`
         )
         .join("|"),
     [pins]
   );
 
   const routeSignature = useMemo(
-    () => route.map((pt) => `${pt.lat.toFixed(5)},${pt.lng.toFixed(5)}`).join(";"),
+    () => route.map((pt) => `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`).join(";"),
     [route]
   );
 
@@ -373,7 +362,8 @@ export default function MapCanvas({
       <div className={`space-y-2 ${className}`}>
         <div
           ref={containerRef}
-          className="h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
+          data-map-wrapper="true"
+          className="relative z-[1] h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
           role="region"
           aria-label="Mapa interactivo con zoom"
         />
@@ -402,7 +392,10 @@ export default function MapCanvas({
 
   return (
     <div className={`space-y-2 ${className}`}>
-      <div className="relative h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]">
+      <div
+        data-map-wrapper="true"
+        className="relative z-[1] h-[290px] w-full overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#eef5ea]"
+      >
         <div className="absolute right-3 top-3 z-30 flex flex-col gap-1.5">
           <button
             type="button"
