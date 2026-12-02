@@ -1,283 +1,269 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Clock3, Music2, Shuffle, Video, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Music, Pause, Play, Volume2, X } from "lucide-react";
 import type { Mission } from "./missions";
 
-type PistaMusical = {
-  id: string;
-  enlace: string;
-};
-
-const pistasMusicales: PistaMusical[] = [
+const DANCE_TRACKS = [
   {
-    id: "9Ek8Lz1wBj4",
-    enlace: "https://www.youtube.com/watch?v=9Ek8Lz1wBj4&list=RD9Ek8Lz1wBj4&start_radio=1",
+    id: "ritmo-alegre",
+    title: "Ritmo Tropical Activo",
+    bpm: 118,
+    notes: [261.63, 329.63, 392.0, 523.25, 392.0, 329.63],
   },
   {
-    id: "Td_RlqNzVBo",
-    enlace: "https://www.youtube.com/watch?v=Td_RlqNzVBo&list=RDTd_RlqNzVBo&start_radio=1",
+    id: "energia-urbana",
+    title: "Pulso Urbano Libre",
+    bpm: 124,
+    notes: [293.66, 349.23, 440.0, 587.33, 440.0, 349.23],
+  },
+  {
+    id: "fiesta-peru",
+    title: "Compás Festivo Trujillo",
+    bpm: 114,
+    notes: [329.63, 392.0, 493.88, 659.25, 493.88, 392.0],
+  },
+  {
+    id: "cardio-dance",
+    title: "Cardio Dance Express",
+    bpm: 128,
+    notes: [246.94, 329.63, 415.3, 493.88, 415.3, 329.63],
   },
 ];
 
-function extractYouTubeId(rawUrlOrId: string): string {
-  const trimmed = rawUrlOrId.trim();
-  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
-  try {
-    const parsed = new URL(trimmed);
-    const vParam = parsed.searchParams.get("v");
-    if (vParam && /^[a-zA-Z0-9_-]{11}$/.test(vParam)) return vParam;
-    const parts = parsed.pathname.split("/").filter(Boolean);
-    const lastPart = parts[parts.length - 1];
-    if (lastPart && /^[a-zA-Z0-9_-]{11}$/.test(lastPart)) return lastPart;
-  } catch {
-    // Usar valor directo si no es URL
-  }
-  return trimmed;
-}
-
-const LAST_TRACK_STORAGE_KEY = "explora_activa_last_music_track_v5";
-
-function pickRandomTrackIndex(excludeIndex?: number): number {
-  if (pistasMusicales.length <= 1) return 0;
-  const candidates = pistasMusicales.map((_, idx) => idx).filter((idx) => idx !== excludeIndex);
-  return candidates[Math.floor(Math.random() * candidates.length)];
-}
-
-function getInitialUserTrackIndex(): number {
-  try {
-    const saved = window.localStorage.getItem(LAST_TRACK_STORAGE_KEY);
-    const parsed = saved !== null ? Number(saved) : undefined;
-    const validExclude =
-      typeof parsed === "number" && !Number.isNaN(parsed) && parsed >= 0 && parsed < pistasMusicales.length
-        ? parsed
-        : undefined;
-    const chosen = pickRandomTrackIndex(validExclude);
-    window.localStorage.setItem(LAST_TRACK_STORAGE_KEY, String(chosen));
-    return chosen;
-  } catch {
-    return Math.floor(Math.random() * pistasMusicales.length);
-  }
-}
-
-type MisionMusicalProps = {
+export default function MisionMusical({
+  mission,
+  onComplete,
+  onCancel,
+}: {
   mission: Mission;
   onComplete: () => void;
   onCancel: () => void;
-};
-
-export default function MisionMusical({ mission, onComplete, onCancel }: MisionMusicalProps) {
-  const totalSeconds = mission.targetSeconds ?? 180;
-  const [remainingSeconds, setRemainingSeconds] = useState(totalSeconds);
-  const [trackIndex, setTrackIndex] = useState<number>(() => getInitialUserTrackIndex());
-  const [isMoving, setIsMoving] = useState(false);
-
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const movingRef = useRef(false);
-
-  useEffect(() => {
-    movingRef.current = isMoving;
-  }, [isMoving]);
-
-  const randomizeTrack = useCallback(() => {
-    setTrackIndex((current) => {
-      const next = pickRandomTrackIndex(current);
-      try {
-        window.localStorage.setItem(LAST_TRACK_STORAGE_KEY, String(next));
-      } catch {
-        // Ignorar errores de almacenamiento
-      }
-      return next;
-    });
+}) {
+  const targetSeconds = mission.targetSeconds ?? 180;
+  const randomTrack = useMemo(() => {
+    const idx = Math.floor(Math.random() * DANCE_TRACKS.length);
+    return DANCE_TRACKS[idx];
   }, []);
 
-  const track = pistasMusicales[trackIndex] ?? pistasMusicales[0];
-  const embedVideoId = extractYouTubeId(track.id || track.enlace);
-  const minutes = Math.floor(remainingSeconds / 60).toString().padStart(2, "0");
-  const seconds = (remainingSeconds % 60).toString().padStart(2, "0");
+  const [started, setStarted] = useState(false);
+  const [moving, setMoving] = useState(true);
+  const [secondsLeft, setSecondsLeft] = useState(targetSeconds);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState("");
 
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
+
+  // Activar cámara frontal para detectar movimiento
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("Cámara no disponible; puedes continuar con el ritmo musical.");
+      return;
+    }
 
-    const startCamera = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) return;
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 320 }, height: { ideal: 240 } },
-          audio: false,
-        });
-        if (cancelled) {
+    navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: "user" }, audio: false })
+      .then((stream) => {
+        if (!active) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
         streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play();
         }
-      } catch {
-        // Ignorar si no se habilita cámara
-      }
-    };
-
-    void startCamera();
+        setCameraReady(true);
+      })
+      .catch(() => {
+        if (active) {
+          setCameraError("Sin permiso de cámara; el reloj avanzará mientras estés activo.");
+        }
+      });
 
     return () => {
-      cancelled = true;
+      active = false;
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
   }, []);
 
+  // Detección de movimiento por diferencia de píxeles
   useEffect(() => {
-    const sampleInterval = window.setInterval(() => {
-      const video = videoRef.current;
-      const canvas = canvasRef.current;
-      if (!video || !canvas || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        setIsMoving(false);
-        return;
-      }
+    if (!started || !cameraReady) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 48;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
-      const w = 64;
-      const h = 48;
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return;
-
-      ctx.drawImage(video, 0, 0, w, h);
-      const frame = ctx.getImageData(0, 0, w, h).data;
+    const detector = window.setInterval(() => {
+      if (!videoRef.current || !ctx || videoRef.current.readyState < 2) return;
+      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
       const prev = prevFrameRef.current;
 
-      if (prev && prev.length === frame.length) {
-        let changedPixels = 0;
-        const totalPixels = w * h;
-        for (let i = 0; i < frame.length; i += 4) {
-          const diff =
+      if (prev) {
+        let diffSum = 0;
+        for (let i = 0; i < frame.length; i += 16) {
+          diffSum +=
             Math.abs(frame[i] - prev[i]) +
             Math.abs(frame[i + 1] - prev[i + 1]) +
             Math.abs(frame[i + 2] - prev[i + 2]);
-          if (diff > 52) changedPixels += 1;
         }
-        setIsMoving(changedPixels / totalPixels > 0.022);
-      } else {
-        setIsMoving(false);
+        const avgDiff = diffSum / (frame.length / 16);
+        setMoving(avgDiff > 16);
       }
-
       prevFrameRef.current = new Uint8ClampedArray(frame);
-    }, 220);
+    }, 350);
 
-    return () => window.clearInterval(sampleInterval);
-  }, []);
+    return () => window.clearInterval(detector);
+  }, [started, cameraReady]);
 
+  // Síntesis musical automática con la pista aleatoria elegida
   useEffect(() => {
-    const countdown = window.setInterval(() => {
-      if (!movingRef.current) return;
-      setRemainingSeconds((current) => Math.max(0, current - 1));
+    if (!started) return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    audioCtxRef.current = ctx;
+    let step = 0;
+    const intervalMs = Math.round((60 / randomTrack.bpm) * 1000);
+
+    const beatTimer = window.setInterval(() => {
+      if (ctx.state === "suspended") void ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = step % 2 === 0 ? "triangle" : "sine";
+      osc.frequency.value = randomTrack.notes[step % randomTrack.notes.length];
+
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.11, ctx.currentTime + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+      step += 1;
+    }, intervalMs);
+
+    return () => {
+      window.clearInterval(beatTimer);
+      void ctx.close();
+      audioCtxRef.current = null;
+    };
+  }, [started, randomTrack]);
+
+  // Temporizador: solo baja cuando estás en movimiento
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setInterval(() => {
+      if (!moving && cameraReady) return;
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          onComplete();
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
 
-    return () => window.clearInterval(countdown);
-  }, []);
+    return () => window.clearInterval(timer);
+  }, [started, moving, cameraReady, onComplete]);
+
+  const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
+  const secs = String(secondsLeft % 60).padStart(2, "0");
 
   return (
-    <section
-      className="ea-modal ea-music-mission"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="music-mission-title"
-      onClick={(event) => event.stopPropagation()}
-    >
+    <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <span className="ea-kicker">Misión musical · {Math.floor(totalSeconds / 60)} min</span>
-          <h2 id="music-mission-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+        <div>
+          <span className="ea-kicker">Misión musical aleatoria</span>
+          <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
             {mission.title}
           </h2>
+          <p className="mt-1 text-xs text-[#66786e]">
+            Pista asignada automáticamente: <strong>{randomTrack.title}</strong>
+          </p>
         </div>
         <button
           type="button"
           className="ea-button ea-button-soft !p-2"
           onClick={onCancel}
-          aria-label="Salir de la misión musical"
+          aria-label="Cerrar misión"
         >
           <X size={18} />
         </button>
       </header>
 
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <div className="ea-youtube-frame">
-          <iframe
-            key={`${embedVideoId}-${trackIndex}`}
-            src={`https://www.youtube.com/embed/${embedVideoId}?autoplay=1&controls=1&rel=0&playsinline=1`}
-            title="Reproductor musical de YouTube"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            referrerPolicy="strict-origin-when-cross-origin"
-            allowFullScreen
-          />
+      <div className="relative overflow-hidden rounded-2xl border border-[#dce8d2] bg-slate-900">
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="h-56 w-full -scale-x-100 object-cover sm:h-64"
+        />
+        <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
+          <Volume2 size={14} className="text-emerald-400" />
+          <span>{randomTrack.title}</span>
         </div>
-
         <div
-          className={`relative overflow-hidden rounded-xl border-4 transition-colors ${
-            isMoving ? "border-emerald-500 bg-[#13291f]" : "border-rose-500 bg-[#271518]"
+          className={`absolute bottom-3 left-3 rounded-full px-3 py-1 text-xs font-extrabold text-white ${
+            !started
+              ? "bg-slate-700/85"
+              : moving || !cameraReady
+              ? "bg-emerald-600/90"
+              : "bg-rose-600/90"
           }`}
         >
-          <video
-            ref={videoRef}
-            className="aspect-video h-full w-full -scale-x-100 object-cover"
-            autoPlay
-            playsInline
-            muted
-          />
-          <canvas ref={canvasRef} className="hidden" />
-          <div className="absolute left-2.5 top-2.5 flex items-center gap-1.5 rounded-full bg-black/75 px-2.5 py-1 text-xs font-extrabold text-white">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                isMoving ? "bg-emerald-400 animate-pulse" : "bg-rose-500"
-              }`}
-            />
-            <span>{isMoving ? "VERDE · Restando tiempo" : "ROJO · Sin movimiento"}</span>
-          </div>
-          <div className="absolute bottom-2 left-2.5 right-2.5 rounded-lg bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white/95">
-            <Video size={13} className="mr-1 inline" />
-            En verde baja el reloj; en rojo se detiene.
-          </div>
+          {!started
+            ? "Listo para bailar"
+            : moving || !cameraReady
+            ? "En movimiento · Reloj activo"
+            : "Detenido · Muévete para continuar"}
+        </div>
+        <div className="absolute bottom-3 right-3 rounded-xl bg-white/95 px-3 py-1 font-display text-lg font-black tabular-nums text-[#194b3c]">
+          {mins}:{secs}
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f0f6e9] p-3">
-        <span className="inline-flex items-center gap-2 text-sm font-extrabold text-[#194b3c]">
-          <Clock3 size={17} />
-          <span>Tiempo restante</span>
-          <Activity size={16} className={isMoving ? "text-emerald-600" : "text-rose-500"} />
-        </span>
-        <span
-          className={`font-display text-2xl font-black tabular-nums ${
-            isMoving ? "text-emerald-600" : "text-rose-600"
-          }`}
-          aria-live="polite"
-        >
-          {minutes}:{seconds}
-        </span>
-      </div>
+      {cameraError && (
+        <p className="rounded-xl bg-[#fff7e9] px-3 py-2 text-xs text-[#75582f]">
+          {cameraError}
+        </p>
+      )}
 
-      <div className="mt-5 flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        {!started ? (
+          <button
+            type="button"
+            className="ea-button ea-button-primary flex-1"
+            onClick={() => setStarted(true)}
+          >
+            <Play size={16} /> Iniciar baile
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="ea-button ea-button-soft flex-1"
+            onClick={() => setStarted(false)}
+          >
+            <Pause size={16} /> Pausar
+          </button>
+        )}
+
         <button
           type="button"
-          className="ea-button ea-button-primary"
+          className="ea-button ea-button-soft"
           onClick={onComplete}
-          disabled={remainingSeconds > 0}
         >
-          <Music2 size={16} />
-          {remainingSeconds > 0 ? "Muévete en verde para completar…" : "Guardar misión"}
+          <CheckCircle2 size={16} /> Completar reto
         </button>
-        <button type="button" className="ea-button ea-button-soft" onClick={randomizeTrack}>
-          <Shuffle size={16} /> Otra pista aleatoria
-        </button>
-        <a className="ea-button ea-button-soft" href={track.enlace} target="_blank" rel="noreferrer">
-          Abrir en YouTube
-        </a>
       </div>
-    </section>
+    </div>
   );
 }
