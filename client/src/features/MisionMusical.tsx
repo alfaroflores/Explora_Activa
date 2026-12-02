@@ -2,57 +2,92 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ExternalLink, Pause, Play, Volume2, X } from "lucide-react";
 import type { Mission } from "./missions";
 
-export interface DanceMusicTrack {
+export interface DanceYoutubeTrack {
   id: string;
-  title: string;
-  youtubeUrl: string;
-  youtubeEmbedUrl: string;
+  label: string;
+  videoId: string;
+  watchUrl: string;
+  embedUrl: string;
 }
 
-// Pistas movibles para bailar (sin "Ritmo Tropical Activo" ni botón manual de cambio)
-const DANCE_MUSIC_TRACKS: DanceMusicTrack[] = [
+const RANDOM_DANCE_TRACKS: DanceYoutubeTrack[] = [
   {
-    id: "movible-2",
-    title: "Uptown Dance Groove · Baile Movible",
-    youtubeUrl: "https://www.youtube.com/watch?v=OPf0YbXqDm0",
-    youtubeEmbedUrl: "https://www.youtube.com/embed/OPf0YbXqDm0?autoplay=1&loop=1",
+    id: "baile-1",
+    label: "Pista de baile #1",
+    videoId: "meV48Ypy0Xs",
+    watchUrl: "https://www.youtube.com/watch?v=meV48Ypy0Xs",
+    embedUrl: "https://www.youtube.com/embed/meV48Ypy0Xs?autoplay=1&loop=1&playlist=meV48Ypy0Xs",
   },
   {
-    id: "movible-3",
-    title: "Ritmo Urbano en Pista · Baile Movible",
-    youtubeUrl: "https://www.youtube.com/watch?v=RgKAFK5djSk",
-    youtubeEmbedUrl: "https://www.youtube.com/embed/RgKAFK5djSk?autoplay=1&loop=1",
+    id: "baile-2",
+    label: "Pista de baile #2",
+    videoId: "aDboXzu2AvQ",
+    watchUrl: "https://www.youtube.com/watch?v=aDboXzu2AvQ",
+    embedUrl: "https://www.youtube.com/embed/aDboXzu2AvQ?autoplay=1&loop=1&playlist=aDboXzu2AvQ",
   },
   {
-    id: "movible-4",
-    title: "Cardio Dance Pop · Baile Movible",
-    youtubeUrl: "https://www.youtube.com/watch?v=JGwWNGJdvx8",
-    youtubeEmbedUrl: "https://www.youtube.com/embed/JGwWNGJdvx8?autoplay=1&loop=1",
+    id: "baile-3",
+    label: "Pista de baile #3",
+    videoId: "5-69FiDvaSw",
+    watchUrl: "https://www.youtube.com/watch?v=5-69FiDvaSw",
+    embedUrl: "https://www.youtube.com/embed/5-69FiDvaSw?autoplay=1&loop=1&playlist=5-69FiDvaSw",
   },
   {
-    id: "movible-5",
-    title: "Energía Bailable en Vivo · Baile Movible",
-    youtubeUrl: "https://www.youtube.com/watch?v=09R8_2nJtjg",
-    youtubeEmbedUrl: "https://www.youtube.com/embed/09R8_2nJtjg?autoplay=1&loop=1",
+    id: "baile-4",
+    label: "Pista de baile #4",
+    videoId: "xeh46HWGaOs",
+    watchUrl: "https://www.youtube.com/watch?v=xeh46HWGaOs",
+    embedUrl: "https://www.youtube.com/embed/xeh46HWGaOs?autoplay=1&loop=1&playlist=xeh46HWGaOs",
+  },
+  {
+    id: "baile-5",
+    label: "Pista de baile #5",
+    videoId: "odCjQ12AG9A",
+    watchUrl: "https://www.youtube.com/watch?v=odCjQ12AG9A",
+    embedUrl: "https://www.youtube.com/embed/odCjQ12AG9A?autoplay=1&loop=1&playlist=odCjQ12AG9A",
+  },
+  {
+    id: "baile-6",
+    label: "Pista de baile #6",
+    videoId: "fGxiZxuOafg",
+    watchUrl: "https://www.youtube.com/watch?v=fGxiZxuOafg",
+    embedUrl: "https://www.youtube.com/embed/fGxiZxuOafg?autoplay=1&loop=1&playlist=fGxiZxuOafg",
   },
 ];
 
+const QR_EVENT_DANCE_TRACK: DanceYoutubeTrack = {
+  id: "qr-baile-grupal",
+  label: "Video oficial de baile QR",
+  videoId: "Td_RlqNzVBo",
+  watchUrl: "https://www.youtube.com/watch?v=Td_RlqNzVBo",
+  embedUrl: "https://www.youtube.com/embed/Td_RlqNzVBo?autoplay=1&loop=1&playlist=Td_RlqNzVBo",
+};
+
 export default function MisionMusical({
   mission,
+  forcedVideoId,
   onComplete,
   onCancel,
 }: {
   mission: Mission;
+  forcedVideoId?: string;
   onComplete: () => void;
   onCancel: () => void;
 }) {
   const targetSeconds = mission.targetSeconds ?? 180;
 
-  // Selección automática al azar al abrir la misión
-  const selectedTrack = useMemo(() => {
-    const idx = Math.floor(Math.random() * DANCE_MUSIC_TRACKS.length);
-    return DANCE_MUSIC_TRACKS[idx];
-  }, []);
+  const isQrDanceEvent =
+    Boolean(mission.specialEvent) ||
+    mission.eventCode === "baile-zamba" ||
+    forcedVideoId === QR_EVENT_DANCE_TRACK.videoId;
+
+  const selectedTrack = useMemo<DanceYoutubeTrack>(() => {
+    if (isQrDanceEvent) {
+      return QR_EVENT_DANCE_TRACK;
+    }
+    const randomIndex = Math.floor(Math.random() * RANDOM_DANCE_TRACKS.length);
+    return RANDOM_DANCE_TRACKS[randomIndex];
+  }, [isQrDanceEvent, mission.id]);
 
   const [started, setStarted] = useState(false);
   const [moving, setMoving] = useState(true);
@@ -66,7 +101,6 @@ export default function MisionMusical({
 
   const timeFinished = secondsLeft <= 0;
 
-  // Cámara frontal para detectar movimiento al bailar
   useEffect(() => {
     let active = true;
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -100,7 +134,6 @@ export default function MisionMusical({
     };
   }, []);
 
-  // Detección de movimiento por diferencia de píxeles
   useEffect(() => {
     if (!started || !cameraReady || timeFinished) return;
     const canvas = document.createElement("canvas");
@@ -131,7 +164,6 @@ export default function MisionMusical({
     return () => window.clearInterval(detector);
   }, [started, cameraReady, timeFinished]);
 
-  // Cuenta regresiva: solo baja en movimiento; al llegar a 0 habilita Completar reto
   useEffect(() => {
     if (!started || timeFinished) return;
     const timer = window.setInterval(() => {
@@ -156,12 +188,16 @@ export default function MisionMusical({
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <span className="ea-kicker">Baile libre · Música movible</span>
+          <span className="ea-kicker">
+            {isQrDanceEvent ? "Evento de baile QR" : "Baile libre · Música aleatoria"}
+          </span>
           <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
             {mission.title}
           </h2>
           <p className="mt-1 text-xs text-[#66786e]">
-            Pista elegida al azar: <strong>{selectedTrack.title}</strong>
+            {isQrDanceEvent
+              ? "Video asignado para todos los participantes del QR."
+              : `Música elegida al azar para esta sesión: ${selectedTrack.label}`}
           </p>
         </div>
         <button
@@ -184,7 +220,7 @@ export default function MisionMusical({
         />
         <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
           <Volume2 size={14} className="text-emerald-400" />
-          <span>{selectedTrack.title}</span>
+          <span>{selectedTrack.label}</span>
         </div>
         <div
           className={`absolute bottom-3 left-3 rounded-full px-3 py-1 text-xs font-extrabold text-white ${
@@ -198,7 +234,7 @@ export default function MisionMusical({
           }`}
         >
           {timeFinished
-            ? "¡Tiempo completado! Pulsa Completar reto para guardar"
+            ? "¡Tiempo completado! Ya puedes guardar tu misión"
             : !started
             ? "Pulsa Iniciar baile para comenzar"
             : moving || !cameraReady
@@ -214,10 +250,10 @@ export default function MisionMusical({
         <div className="overflow-hidden rounded-2xl border border-[#dce8d2] bg-[#f7faf3] p-3">
           <div className="mb-2 flex items-center justify-between text-xs text-[#53685b]">
             <span className="font-bold text-[#194b3c]">
-              Video de YouTube · {selectedTrack.title}
+              Reproductor de YouTube · {selectedTrack.label}
             </span>
             <a
-              href={selectedTrack.youtubeUrl}
+              href={selectedTrack.watchUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-bold text-[#21866b] underline"
@@ -226,8 +262,8 @@ export default function MisionMusical({
             </a>
           </div>
           <iframe
-            src={selectedTrack.youtubeEmbedUrl}
-            title={selectedTrack.title}
+            src={selectedTrack.embedUrl}
+            title={selectedTrack.label}
             allow="autoplay; encrypted-media"
             allowFullScreen
             className="h-64 w-full rounded-xl border-0 sm:h-80"
