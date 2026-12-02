@@ -25,18 +25,22 @@ export default function CameraCoach({
   const [startingCamera, setStartingCamera] = useState(false);
   const [reps, setReps] = useState(0);
   const [phaseState, setPhaseState] = useState<"arriba" | "bajando">("arriba");
+  const [hasMotion, setHasMotion] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(targetSeconds);
   const [statusMsg, setStatusMsg] = useState(
     isPushups
-      ? "Coloca el teléfono de lado o frente a tu zona de flexiones y pulsa Iniciar cámara."
+      ? "Ubica todo tu torso y brazos en cámara (no solo la cabeza) para contar flexiones reales."
       : "Pulsa Iniciar cámara para comenzar la detección de movimiento."
   );
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
-  const baselineEnergyRef = useRef<number | null>(null);
   const downPhaseRef = useRef(false);
+  const downStartTimeRef = useRef<number | null>(null);
+  const downSamplesRef = useRef(0);
+  const upSamplesRef = useRef(0);
+  const motionHoldUntilRef = useRef(0);
   const lastRepTimeRef = useRef(0);
 
   const completed = isTimedOnly ? secondsLeft <= 0 : reps >= goalReps;
@@ -49,6 +53,11 @@ export default function CameraCoach({
     }
     setCameraActive(false);
     setStartingCamera(false);
+    setHasMotion(false);
+    downPhaseRef.current = false;
+    downStartTimeRef.current = null;
+    downSamplesRef.current = 0;
+    upSamplesRef.current = 0;
   };
 
   const startCamera = async () => {
@@ -70,14 +79,18 @@ export default function CameraCoach({
         await videoRef.current.play().catch(() => {});
       }
       prevFrameRef.current = null;
-      baselineEnergyRef.current = null;
       downPhaseRef.current = false;
+      downStartTimeRef.current = null;
+      downSamplesRef.current = 0;
+      upSamplesRef.current = 0;
+      setHasMotion(false);
+      setPhaseState("arriba");
       setCameraActive(true);
       setStartingCamera(false);
       setStatusMsg(
         isPushups
-          ? "Cámara lista: baja el pecho hacia el suelo y sube para contar cada flexión."
-          : "Cámara activa: realiza el movimiento completo para sumar repeticiones."
+          ? "Cámara lista: baja el cuerpo completo en posición de flexión y sube para contar."
+          : "Cámara activa: realiza el movimiento completo del cuerpo para sumar repeticiones."
       );
     } catch {
       setStartingCamera(false);
@@ -91,7 +104,7 @@ export default function CameraCoach({
     };
   }, []);
 
-  // Análisis de movimiento cuadro a cuadro para contar flexiones y repeticiones
+  // Análisis de movimiento corporal evitando falsos conteos por agachar solo la cabeza
   useEffect(() => {
     if (!cameraActive || completed) return;
 
@@ -113,80 +126,133 @@ export default function CameraCoach({
         return;
       }
 
-      // Energía de movimiento ponderada (mayor peso al centro/cuerpo)
-      let weightedDiff = 0;
-      let totalWeight = 0;
+      // Se prioriza zona media/baja del encuadre y se reduce el peso de la zona superior (cabeza)
+      let bodyDiffSum = 0;
+      let bodyWeightSum = 0;
 
       for (let y = 0; y < canvas.height; y++) {
-        const yNorm = y / canvas.height;
-        const centerFactor = yNorm > 0.25 && yNorm < 0.9 ? 1.35 : 0.7;
+        const yRatio = y / canvas.height;
+        const zoneWeight =
+          yRatio < 0.28
+            ? 0.25 // Parte superior (cabeza): bajo peso para evitar conteos por cabeceo
+            : yRatio < 0.65
+            ? 1.25 // Torso / brazos
+            : 1.45; // Parte inferior / apoyo
+
         for (let x = 0; x < canvas.width; x++) {
           const idx = (y * canvas.width + x) * 4;
-          const d =
+          const channelDelta =
             (Math.abs(data[idx] - prev[idx]) +
               Math.abs(data[idx + 1] - prev[idx + 1]) +
               Math.abs(data[idx + 2] - prev[idx + 2])) /
             3;
-          weightedDiff += d * centerFactor;
-          totalWeight += centerFactor;
+
+          if (channelDelta > 10) {
+            bodyDiffSum += channelDelta * zoneWeight;
+          }
+          bodyWeightSum += zoneWeight;
         }
       }
 
       prevFrameRef.current = new Uint8ClampedArray(data);
-      const motionScore = totalWeight > 0 ? weightedDiff / totalWeight : 0;
-
-      if (baselineEnergyRef.current === null) {
-        baselineEnergyRef.current = motionScore;
-      } else {
-        baselineEnergyRef.current = baselineEnergyRef.current * 0.85 + motionScore * 0.15;
-      }
 
       const now = Date.now();
-      const downThreshold = isPushups ? 7.5 : 8.5;
-      const upThreshold = isPushups ? 3.8 : 4.2;
+      const motionScore = bodyWeightSum > 0 ? bodyDiffSum / bodyWeightSum : 0;
+      const activeThreshold = isPushups ? 6.5 : 7.0;
 
-      if (!downPhaseRef.current && motionScore >= downThreshold) {
-        downPhaseRef.current = true;
-        setPhaseState("bajando");
-        setStatusMsg(isPushups ? "Bajando… ahora impulsa hacia arriba" : "Movimiento detectado… completa la repetición");
-      } else if (
-        downPhaseRef.current &&
-        motionScore <= upThreshold &&
-        now - lastRepTimeRef.current > 550
-      ) {
-        downPhaseRef.current = false;
-        lastRepTimeRef.current = now;
-        setPhaseState("arriba");
-        setReps((prevCount) => {
-          const next = prevCount + 1;
-          setStatusMsg(
-            isPushups
-              ? `¡Flexión ${next} de ${goalReps} registrada!`
-              : `¡Repetición ${next} de ${goalReps} registrada!`
-          );
-          return next;
-        });
+      if (motionScore >= activeThreshold) {
+        motionHoldUntilRef.current = now + 450;
+        setHasMotion(true);
+      } else if (now > motionHoldUntilRef.current) {
+        setHasMotion(false);
+      }
+
+      // Umbrales exigentes para requerir un desplazamiento corporal real y sostenido
+      const downTriggerScore = isPushups ? 11.5 : 12.0;
+      const upTriggerScore = isPushups ? 5.2 : 5.5;
+      const minDownDurationMs = 550;
+      const minCooldownMs = 950;
+
+      if (!downPhaseRef.current) {
+        if (motionScore >= downTriggerScore) {
+          downSamplesRef.current += 1;
+          if (downStartTimeRef.current === null) {
+            downStartTimeRef.current = now;
+          }
+          if (downSamplesRef.current >= 3) {
+            downPhaseRef.current = true;
+            upSamplesRef.current = 0;
+            setPhaseState("bajando");
+            setStatusMsg(
+              isPushups
+                ? "Bajada corporal detectada… impulsa hacia arriba para completar."
+                : "Fase de esfuerzo detectada… regresa a la posición inicial."
+            );
+          }
+        } else {
+          downSamplesRef.current = Math.max(0, downSamplesRef.current - 1);
+          if (downSamplesRef.current === 0) {
+            downStartTimeRef.current = null;
+          }
+        }
+      } else {
+        if (motionScore <= upTriggerScore) {
+          upSamplesRef.current += 1;
+          const elapsedDown =
+            downStartTimeRef.current !== null ? now - downStartTimeRef.current : 0;
+
+          if (
+            upSamplesRef.current >= 3 &&
+            elapsedDown >= minDownDurationMs &&
+            now - lastRepTimeRef.current >= minCooldownMs
+          ) {
+            downPhaseRef.current = false;
+            downStartTimeRef.current = null;
+            downSamplesRef.current = 0;
+            upSamplesRef.current = 0;
+            lastRepTimeRef.current = now;
+            setPhaseState("arriba");
+            setReps((prevCount) => {
+              const next = prevCount + 1;
+              setStatusMsg(
+                isPushups
+                  ? `¡Flexión ${next} de ${goalReps} registrada!`
+                  : `¡Repetición ${next} de ${goalReps} registrada!`
+              );
+              return next;
+            });
+          }
+        } else {
+          upSamplesRef.current = 0;
+        }
       }
     }, 120);
 
     return () => window.clearInterval(interval);
   }, [cameraActive, completed, isPushups, goalReps]);
 
+  // En modos por tiempo (como baile), el contador avanza solo cuando hay movimiento
   useEffect(() => {
     if (!cameraActive || !isTimedOnly || completed) return;
     const timer = window.setInterval(() => {
+      if (!hasMotion) return;
       setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [cameraActive, isTimedOnly, completed]);
+  }, [cameraActive, isTimedOnly, completed, hasMotion]);
 
   const resetChallenge = () => {
     setReps(0);
     setSecondsLeft(targetSeconds);
     downPhaseRef.current = false;
+    downStartTimeRef.current = null;
+    downSamplesRef.current = 0;
+    upSamplesRef.current = 0;
     setPhaseState("arriba");
     setStatusMsg("Contador reiniciado. ¡Vamos de nuevo!");
   };
+
+  const frameIsGreen = cameraActive && hasMotion;
 
   return (
     <div className="space-y-4">
@@ -211,7 +277,13 @@ export default function CameraCoach({
         </button>
       </header>
 
-      <div className="relative overflow-hidden rounded-2xl border border-[#dce8d2] bg-slate-900">
+      <div
+        className={`relative overflow-hidden rounded-2xl border-4 bg-slate-900 transition-all duration-200 ${
+          frameIsGreen
+            ? "border-emerald-500 ring-4 ring-emerald-500/30"
+            : "border-rose-500 ring-4 ring-rose-500/30"
+        }`}
+      >
         <video
           ref={videoRef}
           autoPlay
@@ -219,9 +291,20 @@ export default function CameraCoach({
           muted
           className="h-60 w-full -scale-x-100 object-cover sm:h-72"
         />
-        <div className="absolute left-3 top-3 rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
-          Fase: {phaseState === "bajando" ? "Bajada / Esfuerzo" : "Subida / Listo"}
+
+        <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-extrabold text-white shadow ${
+              frameIsGreen ? "bg-emerald-600" : "bg-rose-600"
+            }`}
+          >
+            {frameIsGreen ? "En movimiento / Ejecutando" : "Sin movimiento"}
+          </span>
+          <span className="rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
+            Fase: {phaseState === "bajando" ? "Bajada" : "Arriba"}
+          </span>
         </div>
+
         <div className="absolute bottom-3 right-3 rounded-xl bg-white/95 px-3.5 py-1.5 font-display text-base font-black text-[#194b3c]">
           {isTimedOnly ? `${secondsLeft} s` : `${reps} / ${goalReps}`}
         </div>
