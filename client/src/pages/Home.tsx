@@ -19,14 +19,23 @@ import { toast } from "sonner";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
-import AvatarSetup, { avatarOptions, resolveAvatarSrc, resolvePublicAsset } from "../features/AvatarSetup";
+import AvatarSetup, {
+  avatarOptions,
+  resolveAvatarSrc,
+  resolvePublicAsset,
+} from "../features/AvatarSetup";
 import BusinessView from "../features/BusinessView";
 import ExploreView from "../features/ExploreView";
 import HistoryView from "../features/HistoryView";
 import ProfileView from "../features/ProfileView";
 import RouteView from "../features/RouteView";
 import WelcomeView from "../features/WelcomeView";
-import { getLocalDayKey, missions, specialEventMissions, type Mission } from "../features/missions";
+import {
+  getLocalDayKey,
+  missions,
+  specialEventMissions,
+  type Mission,
+} from "../features/missions";
 import MissionCards from "../features/MissionCards";
 import MisionMusical from "../features/MisionMusical";
 import EventQrScanner from "../features/EventQrScanner";
@@ -117,10 +126,18 @@ function saveAuthStore(store: LocalAuthStore) {
   }
 }
 
-function buildNewAccount(displayName: string, email: string, avatarKey: AvatarKey): StoredAccount {
+function buildNewAccount(
+  displayName: string,
+  email: string,
+  avatarKey: AvatarKey
+): StoredAccount {
   const cleanEmail =
-    email.trim().toLowerCase() || `${displayName.trim().toLowerCase().replace(/\s+/g, ".")}@explora.local`;
-  const id = `acc_${btoa(unescape(encodeURIComponent(cleanEmail))).replace(/=+$/, "")}`;
+    email.trim().toLowerCase() ||
+    `${displayName.trim().toLowerCase().replace(/\s+/g, ".")}@explora.local`;
+  const id = `acc_${btoa(unescape(encodeURIComponent(cleanEmail))).replace(
+    /=+$/,
+    ""
+  )}`;
   const profile = {
     id: Date.now(),
     userId: Date.now(),
@@ -155,10 +172,18 @@ function AuthPortalModal({
   initialMode?: "login" | "register";
   onClose: () => void;
   onLoginExisting: (accountId: string) => void;
-  onCreateAccount: (displayName: string, email: string, avatarKey: AvatarKey) => void;
+  onCreateAccount: (
+    displayName: string,
+    email: string,
+    avatarKey: AvatarKey
+  ) => void;
 }) {
-  const [mode, setMode] = useState<"login" | "register">(accounts.length === 0 ? "register" : initialMode);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(accounts[0]?.id ?? "");
+  const [mode, setMode] = useState<"login" | "register">(
+    accounts.length === 0 ? "register" : initialMode
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(
+    accounts[0]?.id ?? ""
+  );
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [avatarKey, setAvatarKey] = useState<AvatarKey>("explorer1");
@@ -182,7 +207,12 @@ function AuthPortalModal({
   };
 
   return (
-    <div data-exercise-modal="true" className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+    <div
+      data-exercise-modal="true"
+      className="ea-modal-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
       <section
         className="ea-modal max-w-lg"
         role="dialog"
@@ -193,11 +223,19 @@ function AuthPortalModal({
         <div className="flex items-start justify-between gap-3">
           <div>
             <span className="ea-kicker">Cuenta de ExploraActiva</span>
-            <h2 id="auth-modal-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+            <h2
+              id="auth-modal-title"
+              className="font-display mt-1 text-2xl font-black text-[#194b3c]"
+            >
               {mode === "login" ? "Iniciar sesión" : "Crear tu cuenta"}
             </h2>
           </div>
-          <button type="button" className="ea-button ea-button-soft !p-2" onClick={onClose} aria-label="Cerrar">
+          <button
+            type="button"
+            className="ea-button ea-button-soft !p-2"
+            onClick={onClose}
+            aria-label="Cerrar"
+          >
             <X size={18} />
           </button>
         </div>
@@ -206,7 +244,9 @@ function AuthPortalModal({
           <button
             type="button"
             className={`ea-button !rounded-xl !py-2 text-xs font-bold ${
-              mode === "login" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"
+              mode === "login"
+                ? "ea-button-primary"
+                : "bg-transparent text-[#194b3c]"
             }`}
             onClick={() => setMode("login")}
           >
@@ -215,7 +255,9 @@ function AuthPortalModal({
           <button
             type="button"
             className={`ea-button !rounded-xl !py-2 text-xs font-bold ${
-              mode === "register" ? "ea-button-primary" : "bg-transparent text-[#194b3c]"
+              mode === "register"
+                ? "ea-button-primary"
+                : "bg-transparent text-[#194b3c]"
             }`}
             onClick={() => setMode("register")}
           >
@@ -240,18 +282,33 @@ function AuthPortalModal({
                         type="button"
                         onClick={() => setSelectedAccountId(acc.id)}
                         className={`flex w-full items-center justify-between rounded-2xl border p-3 text-left transition ${
-                          active ? "border-[#21866b] bg-[#f0f5e9]" : "border-[#e6e9df] bg-white hover:bg-[#fafcf7]"
+                          active
+                            ? "border-[#21866b] bg-[#f0f5e9]"
+                            : "border-[#e6e9df] bg-white hover:bg-[#fafcf7]"
                         }`}
                       >
                         <div className="flex items-center gap-3">
-                          <img src={avSrc} alt={acc.profile.displayName} className="h-10 w-10 rounded-full object-cover" />
+                          <img
+                            src={avSrc}
+                            alt={acc.profile.displayName}
+                            className="h-10 w-10 rounded-full object-cover"
+                          />
                           <div>
-                            <div className="text-sm font-bold text-[#194b3c]">{acc.profile.displayName}</div>
-                            <div className="text-xs text-[#60746a]">{acc.email}</div>
+                            <div className="text-sm font-bold text-[#194b3c]">
+                              {acc.profile.displayName}
+                            </div>
+                            <div className="text-xs text-[#60746a]">
+                              {acc.email}
+                            </div>
                           </div>
                         </div>
                         <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-[#21866b]">
-                          {Number((acc.profile as any).totalPoints ?? (acc.profile as any).points ?? 0)} pts
+                          {Number(
+                            (acc.profile as any).totalPoints ??
+                              (acc.profile as any).points ??
+                              0
+                          )}{" "}
+                          pts
                         </span>
                       </button>
                     );
@@ -260,17 +317,24 @@ function AuthPortalModal({
               </div>
             ) : (
               <div className="rounded-2xl bg-[#fff5df] p-4 text-sm text-[#795a33]">
-                Aún no hay cuentas guardadas. Cambia a <strong>Crear cuenta</strong> para registrar tu perfil.
+                Aún no hay cuentas guardadas. Cambia a <strong>Crear cuenta</strong>{" "}
+                para registrar tu perfil.
               </div>
             )}
-            <button type="submit" disabled={accounts.length === 0} className="ea-button ea-button-primary w-full disabled:opacity-50">
+            <button
+              type="submit"
+              disabled={accounts.length === 0}
+              className="ea-button ea-button-primary w-full disabled:opacity-50"
+            >
               Entrar a mi cuenta
             </button>
           </form>
         ) : (
           <form onSubmit={handleCreateSubmit} className="mt-5 space-y-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Nombre o apodo</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Nombre o apodo
+              </label>
               <input
                 type="text"
                 required
@@ -281,7 +345,9 @@ function AuthPortalModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Correo (opcional)</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Correo (opcional)
+              </label>
               <input
                 type="email"
                 value={email}
@@ -291,7 +357,9 @@ function AuthPortalModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">Elige tu avatar</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[#60746a]">
+                Elige tu avatar
+              </label>
               <div className="mt-2 grid grid-cols-3 gap-2.5">
                 {avatarOptions.map((option) => {
                   const src = resolveAvatarSrc(option.id);
@@ -307,14 +375,21 @@ function AuthPortalModal({
                           : "border-[#e6e9df] bg-white text-[#60746a]"
                       }`}
                     >
-                      <img src={src} alt={option.name} className="h-12 w-12 rounded-full object-cover" />
+                      <img
+                        src={src}
+                        alt={option.name}
+                        className="h-12 w-12 rounded-full object-cover"
+                      />
                       <span>{option.name}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
-            <button type="submit" className="ea-button ea-button-primary w-full">
+            <button
+              type="submit"
+              className="ea-button ea-button-primary w-full"
+            >
               Crear y guardar cuenta
             </button>
           </form>
@@ -347,7 +422,12 @@ function EventDirectModal({
   };
 
   return (
-    <div data-exercise-modal="true" className="ea-modal-backdrop" role="presentation" onClick={onClose}>
+    <div
+      data-exercise-modal="true"
+      className="ea-modal-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
       <section
         className="ea-modal max-w-xl"
         role="dialog"
@@ -358,23 +438,40 @@ function EventDirectModal({
         <header className="flex items-start justify-between gap-3">
           <div>
             <span className="ea-kicker">
-              Evento desbloqueado por QR · {session.kind === "baile" ? "Baile" : "10 Flexiones"}
+              Evento desbloqueado por QR ·{" "}
+              {session.kind === "baile" ? "Baile" : "10 Flexiones"}
             </span>
-            <h2 id="event-direct-title" className="font-display mt-1 text-2xl font-black text-[#194b3c]">
+            <h2
+              id="event-direct-title"
+              className="font-display mt-1 text-2xl font-black text-[#194b3c]"
+            >
               {session.title}
             </h2>
             <p className="mt-1 text-sm text-[#66786e]">{session.subtitle}</p>
           </div>
-          <button type="button" className="ea-button ea-button-soft !p-2" onClick={onClose} aria-label="Cerrar evento">
+          <button
+            type="button"
+            className="ea-button ea-button-soft !p-2"
+            onClick={onClose}
+            aria-label="Cerrar evento"
+          >
             <X size={18} />
           </button>
         </header>
 
         <div className="mt-5 flex flex-wrap gap-3">
-          <button type="button" className="ea-button ea-button-primary flex-1" onClick={onStartNow}>
+          <button
+            type="button"
+            className="ea-button ea-button-primary flex-1"
+            onClick={onStartNow}
+          >
             <Play size={16} /> Iniciar evento
           </button>
-          <button type="button" className="ea-button ea-button-soft" onClick={onClose}>
+          <button
+            type="button"
+            className="ea-button ea-button-soft"
+            onClick={onClose}
+          >
             Volver
           </button>
         </div>
@@ -393,20 +490,30 @@ function EventDirectModal({
               placeholder="Escribe un comentario sobre este evento..."
               className="w-full rounded-xl border border-[#d6ddd0] bg-white px-3 py-2 text-xs text-[#194b3c] outline-none focus:border-[#21866b]"
             />
-            <button type="submit" className="ea-button ea-button-primary shrink-0 !px-3.5 !py-2 text-xs">
+            <button
+              type="submit"
+              className="ea-button ea-button-primary shrink-0 !px-3.5 !py-2 text-xs"
+            >
               Comentar
             </button>
           </form>
 
           <div className="mt-3 max-h-44 space-y-2 overflow-y-auto">
             {comments.length === 0 ? (
-              <p className="text-xs text-[#75847b]">Aún no hay comentarios en este evento.</p>
+              <p className="text-xs text-[#75847b]">
+                Aún no hay comentarios en este evento.
+              </p>
             ) : (
               comments.map((item) => (
-                <div key={item.id} className="rounded-xl border border-[#e6e9df] bg-white p-2.5 text-xs">
+                <div
+                  key={item.id}
+                  className="rounded-xl border border-[#e6e9df] bg-white p-2.5 text-xs"
+                >
                   <div className="flex items-center justify-between font-bold text-[#194b3c]">
                     <span>{item.author}</span>
-                    <span className="text-[11px] font-normal text-[#839087]">{item.createdAt}</span>
+                    <span className="text-[11px] font-normal text-[#839087]">
+                      {item.createdAt}
+                    </span>
                   </div>
                   <p className="mt-1 text-[#53685b]">{item.text}</p>
                 </div>
@@ -430,7 +537,10 @@ function LoadingScreen({ label }: { label: string }) {
   );
 }
 
-const badgeDetails: Record<string, { title: string; message: string; symbol: string; isEventBadge?: boolean }> = {
+const badgeDetails: Record<
+  string,
+  { title: string; message: string; symbol: string; isEventBadge?: boolean }
+> = {
   "primer-paso": {
     title: "Primer paso",
     message: "¡Tu aventura ya comenzó! Sigue explorando y moviéndote.",
@@ -453,19 +563,27 @@ const badgeDetails: Record<string, { title: string; message: string; symbol: str
   },
   "evento-10-flexiones-camara": {
     title: "Campeón/a de Flexiones QR",
-    message: "¡Completaste el evento especial de 10 flexiones con cámara! Insignia animada exclusiva.",
+    message:
+      "¡Completaste el evento especial de 10 flexiones con cámara! Insignia animada exclusiva.",
     symbol: "💪",
     isEventBadge: true,
   },
   "evento-baile-zamba": {
     title: "Estrella del Evento de Baile",
-    message: "¡Completaste el evento especial de baile! Insignia animada exclusiva.",
+    message:
+      "¡Completaste el evento especial de baile! Insignia animada exclusiva.",
     symbol: "💃",
     isEventBadge: true,
   },
 };
 
-function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: () => void }) {
+function BadgeCelebration({
+  badgeKey,
+  onClose,
+}: {
+  badgeKey: string;
+  onClose: () => void;
+}) {
   const badge = badgeDetails[badgeKey] ?? {
     title: badgeKey,
     message: "¡Nueva insignia desbloqueada!",
@@ -481,7 +599,12 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
   }, [onClose]);
 
   return (
-    <div data-exercise-modal="true" className="ea-modal-backdrop ea-celebration-backdrop" role="presentation" onClick={onClose}>
+    <div
+      data-exercise-modal="true"
+      className="ea-modal-backdrop ea-celebration-backdrop"
+      role="presentation"
+      onClick={onClose}
+    >
       <section
         className="ea-celebration"
         role="dialog"
@@ -516,21 +639,36 @@ function BadgeCelebration({ badgeKey, onClose }: { badgeKey: string; onClose: ()
         </div>
         <span className="ea-celebration-kicker">
           <PartyPopper size={16} />
-          {badge.isEventBadge ? "¡Insignia animada de evento!" : "¡Logro desbloqueado!"}
+          {badge.isEventBadge
+            ? "¡Insignia animada de evento!"
+            : "¡Logro desbloqueado!"}
         </span>
         <div
           className={`ea-celebration-medal ${
-            badge.isEventBadge ? "animate-bounce ring-4 ring-amber-300/80" : "animate-pulse"
+            badge.isEventBadge
+              ? "animate-bounce ring-4 ring-amber-300/80"
+              : "animate-pulse"
           }`}
           aria-hidden="true"
         >
-          <span className="inline-block animate-spin [animation-duration:6s]">{badge.symbol}</span>
+          <span className="inline-block animate-spin [animation-duration:6s]">
+            {badge.symbol}
+          </span>
         </div>
-        <h2 id="badge-celebration-title" className="font-display text-3xl font-black text-[#194b3c]">
+        <h2
+          id="badge-celebration-title"
+          className="font-display text-3xl font-black text-[#194b3c]"
+        >
           {badge.title}
         </h2>
-        <p className="mt-2 max-w-sm text-sm leading-6 text-[#62756a]">{badge.message}</p>
-        <button type="button" className="ea-button ea-button-primary mt-6" onClick={onClose}>
+        <p className="mt-2 max-w-sm text-sm leading-6 text-[#62756a]">
+          {badge.message}
+        </p>
+        <button
+          type="button"
+          className="ea-button ea-button-primary mt-6"
+          onClick={onClose}
+        >
           ¡Seguir explorando!
         </button>
       </section>
@@ -560,7 +698,8 @@ function Dashboard({
   const [cameraMission, setCameraMission] = useState<Mission | null>(null);
   const [musicMission, setMusicMission] = useState<Mission | null>(null);
   const [eventScannerOpen, setEventScannerOpen] = useState(false);
-  const [activeEventSession, setActiveEventSession] = useState<ActiveEventSession | null>(null);
+  const [activeEventSession, setActiveEventSession] =
+    useState<ActiveEventSession | null>(null);
   const [location, setLocation] = useState<RoutePoint | null>(null);
   const [locationLoading, setLocationLoading] = useState(false);
   const [locationMessage, setLocationMessage] = useState("");
@@ -570,10 +709,15 @@ function Dashboard({
   const watchIdRef = useRef<number | null>(null);
   const tracker = useRouteTracker();
   const utils = trpc.useUtils();
-  const activitiesQuery = trpc.explora.activities.useQuery(undefined, { enabled: !demoMode, retry: false });
+  const activitiesQuery = trpc.explora.activities.useQuery(undefined, {
+    enabled: !demoMode,
+    retry: false,
+  });
   const saveProfileMutation = trpc.explora.saveProfile.useMutation();
   const completeMutation = trpc.explora.completeActivity.useMutation();
-  const activities = demoMode ? initialActivities ?? [] : activitiesQuery.data ?? [];
+  const activities = demoMode
+    ? initialActivities ?? []
+    : activitiesQuery.data ?? [];
   const todayKey = getLocalDayKey();
   const completedTitles = useMemo(
     () =>
@@ -591,7 +735,11 @@ function Dashboard({
 
   const avatarSrc = resolveAvatarSrc(profile.avatarKey);
   const hasActiveModal = Boolean(
-    cameraMission || musicMission || eventScannerOpen || activeEventSession || celebrationBadges.length > 0
+    cameraMission ||
+      musicMission ||
+      eventScannerOpen ||
+      activeEventSession ||
+      celebrationBadges.length > 0
   );
 
   useEffect(() => {
@@ -603,7 +751,6 @@ function Dashboard({
     };
   }, [hasActiveModal]);
 
-  // Limpia seguimiento GPS al desmontar
   useEffect(() => {
     return () => {
       if (watchIdRef.current !== null && navigator.geolocation) {
@@ -628,7 +775,9 @@ function Dashboard({
       setEditProfile(false);
       toast.success("Perfil actualizado.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "No se pudo guardar el perfil.");
+      toast.error(
+        error instanceof Error ? error.message : "No se pudo guardar el perfil."
+      );
     }
   };
 
@@ -640,12 +789,18 @@ function Dashboard({
     distanceMeters?: number;
     eventBadgeKey?: string;
   }) => {
+    const isWalkOrRun =
+      payload.activityType === "walking" || payload.activityType === "running";
+
     if (demoMode) {
       const earnedBadges: string[] = [];
       if (activities.length === 0) earnedBadges.push("primer-paso");
       if (payload.eventBadgeKey) {
         earnedBadges.push(payload.eventBadgeKey);
-      } else if (payload.activityType === "mission" && payload.title.toLowerCase().includes("flexion")) {
+      } else if (
+        payload.activityType === "mission" &&
+        payload.title.toLowerCase().includes("flexion")
+      ) {
         earnedBadges.push("evento-10-flexiones-camara");
       }
       const nextActivity = {
@@ -659,14 +814,22 @@ function Dashboard({
         createdAt: new Date().toISOString(),
       };
       onUpdateLocalAccount?.((acc) => {
-        const currentBadges = Array.isArray((acc.profile as any).badges) ? (acc.profile as any).badges : [];
-        const mergedBadges = Array.from(new Set([...currentBadges, ...earnedBadges]));
-        const prevPoints = Number((acc.profile as any).totalPoints ?? (acc.profile as any).points ?? 0);
+        const currentBadges = Array.isArray((acc.profile as any).badges)
+          ? (acc.profile as any).badges
+          : [];
+        const mergedBadges = Array.from(
+          new Set([...currentBadges, ...earnedBadges])
+        );
+        const prevPoints = Number(
+          (acc.profile as any).totalPoints ?? (acc.profile as any).points ?? 0
+        );
         const nextPoints = prevPoints + 50;
         const nextTotalActivities = acc.activities.length + 1;
         return {
           ...acc,
-          activities: [nextActivity, ...acc.activities],
+          activities: isWalkOrRun
+            ? [nextActivity, ...acc.activities]
+            : acc.activities,
           profile: {
             ...acc.profile,
             points: nextPoints,
@@ -681,16 +844,39 @@ function Dashboard({
       else toast.success("Actividad guardada · +50 puntos.");
       return;
     }
+
     const result = await completeMutation.mutateAsync(payload);
-    await Promise.all([utils.explora.profile.invalidate(), utils.explora.activities.invalidate()]);
+    await Promise.all([
+      utils.explora.profile.invalidate(),
+      utils.explora.activities.invalidate(),
+    ]);
     const allBadges = Array.from(
-      new Set([...(result.earnedBadges ?? []), ...(payload.eventBadgeKey ? [payload.eventBadgeKey] : [])])
+      new Set([
+        ...(result.earnedBadges ?? []),
+        ...(payload.eventBadgeKey ? [payload.eventBadgeKey] : []),
+      ])
     );
     if (allBadges.length) {
       setCelebrationBadges(allBadges);
     } else {
-      toast.success(`Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`);
+      toast.success(
+        `Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`
+      );
     }
+  };
+
+  const handleDeleteHistoryActivity = (activityId: number | string) => {
+    if (demoMode) {
+      onUpdateLocalAccount?.((acc) => ({
+        ...acc,
+        activities: acc.activities.filter(
+          (item) => String(item.id) !== String(activityId)
+        ),
+      }));
+      toast.success("Recorrido eliminado del historial.");
+      return;
+    }
+    toast.info("Recorrido eliminado de la vista.");
   };
 
   const startMission = (mission: Mission) => {
@@ -707,7 +893,10 @@ function Dashboard({
       await completeActivity({
         activityType: "mission",
         title: mission.title,
-        durationSeconds: Math.max(1, Math.floor((Date.now() - missionStart) / 1000)),
+        durationSeconds: Math.max(
+          1,
+          Math.floor((Date.now() - missionStart) / 1000)
+        ),
         route: [],
         distanceMeters: 0,
         eventBadgeKey: mission.specialEvent ? mission.badgeKey : undefined,
@@ -715,7 +904,11 @@ function Dashboard({
       setCameraMission(null);
       setMusicMission(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "No se pudo completar la misión.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "No se pudo completar la misión."
+      );
     }
   };
 
@@ -725,7 +918,13 @@ function Dashboard({
 
     try {
       const url = new URL(rawValue, window.location.origin);
-      const paramCode = (url.searchParams.get("event") ?? url.searchParams.get("evento") ?? "").trim().toLowerCase();
+      const paramCode = (
+        url.searchParams.get("event") ??
+        url.searchParams.get("evento") ??
+        ""
+      )
+        .trim()
+        .toLowerCase();
       if (paramCode) {
         candidate = paramCode;
       }
@@ -740,15 +939,23 @@ function Dashboard({
       candidate.includes("zamba");
 
     if (isDanceEvent) {
-      const danceMission =
-        specialEventMissions.find((m) => m.eventCode === "baile-zamba") ?? missions[missions.length - 1];
+      const baseDanceMission =
+        specialEventMissions.find((m) => m.eventCode === "baile-zamba") ??
+        missions[missions.length - 1];
+      const qrDanceMission: Mission = {
+        ...baseDanceMission,
+        music: true,
+        specialEvent: true,
+        eventCode: "baile-zamba",
+      };
       setEventScannerOpen(false);
       setActiveEventSession({
         eventCode: "baile-zamba",
         title: "Evento: Baile con cámara (3 min)",
-        subtitle: "QR de evento validado. Pulsa Iniciar evento para comenzar o deja un comentario.",
+        subtitle:
+          "QR de evento validado. Todos bailarán con el video oficial del evento.",
         kind: "baile",
-        mission: danceMission,
+        mission: qrDanceMission,
       });
       toast.success("QR de evento de baile validado.");
       return;
@@ -761,13 +968,17 @@ function Dashboard({
 
     if (isPushupEvent) {
       const pushupMission =
-        specialEventMissions.find((m) => m.eventCode === "10-flexiones-camara" || m.id === "10-flexiones-camara") ??
-        missions[0];
+        specialEventMissions.find(
+          (m) =>
+            m.eventCode === "10-flexiones-camara" ||
+            m.id === "10-flexiones-camara"
+        ) ?? missions[0];
       setEventScannerOpen(false);
       setActiveEventSession({
         eventCode: "10-flexiones-camara",
         title: "Evento: 10 flexiones con cámara",
-        subtitle: "QR de evento validado. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
+        subtitle:
+          "QR de evento validado. Pulsa Iniciar evento para abrir la cámara o deja un comentario.",
         kind: "flexiones",
         mission: pushupMission,
       });
@@ -784,7 +995,10 @@ function Dashboard({
       id: `cmt_${Date.now()}`,
       author: profile.displayName || "Explorador",
       text,
-      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      createdAt: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
     };
     if (demoMode) {
       onUpdateLocalAccount?.((acc) => {
@@ -810,10 +1024,12 @@ function Dashboard({
 
   useEffect(() => {
     const eventCode = new URLSearchParams(window.location.search).get("event");
-    if (eventCode) handleEventCode(`${window.location.origin}/?event=${encodeURIComponent(eventCode)}`);
+    if (eventCode)
+      handleEventCode(
+        `${window.location.origin}/?event=${encodeURIComponent(eventCode)}`
+      );
   }, []);
 
-  // Seguimiento GPS continuo en tiempo real al moverse
   const locate = () => {
     if (!navigator.geolocation) {
       setLocationMessage("Este navegador no ofrece ubicación GPS.");
@@ -891,19 +1107,31 @@ function Dashboard({
       );
     }
     if (tab === "ruta") {
-      return <RouteView tracker={tracker} avatarSrc={avatarSrc} onSave={onSaveRun} />;
+      return (
+        <RouteView
+          tracker={tracker}
+          avatarSrc={avatarSrc}
+          onSave={onSaveRun}
+        />
+      );
     }
     if (tab === "misiones") {
       return (
         <div className="space-y-4">
           <header>
             <span className="ea-kicker">Retos con cámara</span>
-            <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">Catálogo de misiones</h1>
+            <h1 className="font-display mt-1 text-3xl font-black text-[#194b3c]">
+              Catálogo de misiones
+            </h1>
             <p className="mt-2 text-sm text-[#75847b]">
               Las misiones se completan mediante cámara o módulo musical.
             </p>
           </header>
-          <MissionCards missions={missions} completedTitles={completedTitles} onStart={startMission} />
+          <MissionCards
+            missions={missions}
+            completedTitles={completedTitles}
+            onStart={startMission}
+          />
         </div>
       );
     }
@@ -911,11 +1139,21 @@ function Dashboard({
       return !demoMode && activitiesQuery.isLoading ? (
         <LoadingScreen label="Cargando historial…" />
       ) : (
-        <HistoryView activities={activities} avatarSrc={avatarSrc} />
+        <HistoryView
+          activities={activities}
+          avatarSrc={avatarSrc}
+          onDeleteActivity={handleDeleteHistoryActivity}
+        />
       );
     }
     if (tab === "perfil") {
-      return <ProfileView profile={profile} activities={activities} onEdit={() => setEditProfile(true)} />;
+      return (
+        <ProfileView
+          profile={profile}
+          activities={activities}
+          onEdit={() => setEditProfile(true)}
+        />
+      );
     }
     return <BusinessView />;
   };
@@ -928,7 +1166,11 @@ function Dashboard({
 
   return (
     <>
-      <div className={`ea-shell ${hasActiveModal ? "pointer-events-none select-none" : ""}`}>
+      <div
+        className={`ea-shell ${
+          hasActiveModal ? "pointer-events-none select-none" : ""
+        }`}
+      >
         <aside className="ea-sidebar">
           <div className="ea-brand">
             <span className="ea-brand-mark">
@@ -970,11 +1212,18 @@ function Dashboard({
                 </button>
                 <div>
                   <div className="ea-kicker">{activeTab.label}</div>
-                  <div className="text-sm font-bold text-[#194b3c]">Hola, {profile.displayName}</div>
+                  <div className="text-sm font-bold text-[#194b3c]">
+                    Hola, {profile.displayName}
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => changeTab("perfil")} className="rounded-full" aria-label="Abrir perfil">
+                <button
+                  type="button"
+                  onClick={() => changeTab("perfil")}
+                  className="rounded-full"
+                  aria-label="Abrir perfil"
+                >
                   <img src={avatarSrc} alt="" className="ea-avatar-mini" />
                 </button>
                 <button
@@ -1078,7 +1327,10 @@ function Dashboard({
 
       {eventScannerOpen && (
         <div data-exercise-modal="true" className="ea-modal-backdrop">
-          <EventQrScanner onDetected={handleEventCode} onClose={() => setEventScannerOpen(false)} />
+          <EventQrScanner
+            onDetected={handleEventCode}
+            onClose={() => setEventScannerOpen(false)}
+          />
         </div>
       )}
 
@@ -1095,7 +1347,9 @@ function Dashboard({
       {celebrationBadges.length > 0 && (
         <BadgeCelebration
           badgeKey={celebrationBadges[0]}
-          onClose={() => setCelebrationBadges((current) => current.slice(1))}
+          onClose={() =>
+            setCelebrationBadges((current) => current.slice(1))
+          }
         />
       )}
     </>
@@ -1104,9 +1358,15 @@ function Dashboard({
 
 export default function Home() {
   const { loading, user, logout } = useAuth();
-  const [authStore, setAuthStore] = useState<LocalAuthStore>(() => loadAuthStore());
-  const [authModalMode, setAuthModalMode] = useState<"login" | "register" | null>(null);
-  const activeAccount = authStore.activeAccountId ? authStore.accounts[authStore.activeAccountId] ?? null : null;
+  const [authStore, setAuthStore] = useState<LocalAuthStore>(() =>
+    loadAuthStore()
+  );
+  const [authModalMode, setAuthModalMode] = useState<
+    "login" | "register" | null
+  >(null);
+  const activeAccount = authStore.activeAccountId
+    ? authStore.accounts[authStore.activeAccountId] ?? null
+    : null;
   const profileQuery = trpc.explora.profile.useQuery(undefined, {
     enabled: Boolean(user) && !activeAccount,
     retry: false,
@@ -1133,7 +1393,11 @@ export default function Home() {
     }
   };
 
-  const handleCreateAccount = (displayName: string, email: string, avatarKey: AvatarKey) => {
+  const handleCreateAccount = (
+    displayName: string,
+    email: string,
+    avatarKey: AvatarKey
+  ) => {
     const newAccount = buildNewAccount(displayName, email, avatarKey);
     updateStore((prev) => ({
       activeAccountId: newAccount.id,
@@ -1151,7 +1415,9 @@ export default function Home() {
     toast.success(`Bienvenido de nuevo, ${existing.profile.displayName}.`);
   };
 
-  const handleUpdateActiveAccount = (updater: (acc: StoredAccount) => StoredAccount) => {
+  const handleUpdateActiveAccount = (
+    updater: (acc: StoredAccount) => StoredAccount
+  ) => {
     if (!activeAccount) return;
     updateStore((prev) => {
       const current = prev.accounts[activeAccount.id];
@@ -1172,7 +1438,8 @@ export default function Home() {
     await logout();
   };
 
-  if (loading && !activeAccount) return <LoadingScreen label="Preparando tu espacio de exploración…" />;
+  if (loading && !activeAccount)
+    return <LoadingScreen label="Preparando tu espacio de exploración…" />;
 
   if (activeAccount) {
     return (
@@ -1204,7 +1471,8 @@ export default function Home() {
     );
   }
 
-  if (profileQuery.isLoading) return <LoadingScreen label="Cargando tu perfil…" />;
+  if (profileQuery.isLoading)
+    return <LoadingScreen label="Cargando tu perfil…" />;
   const profile = profileQuery.data;
   if (!profile?.onboardingComplete) {
     return (
@@ -1216,7 +1484,11 @@ export default function Home() {
             await profileQuery.refetch();
             toast.success("¡Perfil listo! A explorar.");
           } catch (error) {
-            toast.error(error instanceof Error ? error.message : "No se pudo guardar el perfil.");
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "No se pudo guardar el perfil."
+            );
           }
         }}
         isSaving={saveProfileMutation.isPending}
