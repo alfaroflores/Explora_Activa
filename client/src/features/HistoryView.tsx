@@ -1,5 +1,15 @@
-import { useMemo, useState } from "react";
-import { Calendar, Clock, Footprints, Route, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Calendar,
+  Clock,
+  Footprints,
+  Pause,
+  Play,
+  RotateCcw,
+  Route,
+  Trash2,
+  X,
+} from "lucide-react";
 import MapCanvas, { type MapPin } from "./MapCanvas";
 import { formatDistance, formatDuration, type RoutePoint } from "./geometry";
 
@@ -34,6 +44,23 @@ function getItemRoute(item: ActivityItem): RoutePoint[] {
   return [];
 }
 
+function interpolateRoutePoint(route: RoutePoint[], progress: number): RoutePoint | null {
+  if (route.length === 0) return null;
+  if (route.length === 1 || progress <= 0) return route[0];
+  if (progress >= 1) return route[route.length - 1];
+
+  const scaled = progress * (route.length - 1);
+  const index = Math.floor(scaled);
+  const localT = scaled - index;
+  const startPt = route[index];
+  const endPt = route[Math.min(index + 1, route.length - 1)];
+
+  return {
+    lat: startPt.lat + (endPt.lat - startPt.lat) * localT,
+    lng: startPt.lng + (endPt.lng - startPt.lng) * localT,
+  };
+}
+
 export default function HistoryView({
   activities = [],
   avatarSrc,
@@ -52,13 +79,60 @@ export default function HistoryView({
     walkAndRunItems[0]?.id ?? null
   );
   const [pendingDeleteItem, setPendingDeleteItem] = useState<ActivityItem | null>(null);
+  const [isPlayingReplay, setIsPlayingReplay] = useState(false);
+  const [replayProgress, setReplayProgress] = useState(0);
 
   const selectedItem =
     walkAndRunItems.find((item) => item.id === selectedId) ??
     walkAndRunItems[0] ??
     null;
 
-  const selectedRoute = selectedItem ? getItemRoute(selectedItem) : [];
+  const selectedRoute = useMemo(
+    () => (selectedItem ? getItemRoute(selectedItem) : []),
+    [selectedItem]
+  );
+
+  // Reinicia el replay al cambiar de recorrido seleccionado
+  useEffect(() => {
+    setIsPlayingReplay(false);
+    setReplayProgress(0);
+  }, [selectedItem?.id]);
+
+  // Avance suave de la animación del avatar a lo largo de la ruta
+  useEffect(() => {
+    if (!isPlayingReplay || selectedRoute.length < 2) return;
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    const durationMs = Math.max(4500, Math.min(16000, selectedRoute.length * 450));
+
+    const step = (now: number) => {
+      const dt = now - lastTime;
+      lastTime = now;
+
+      setReplayProgress((prev) => {
+        const next = prev + dt / durationMs;
+        if (next >= 1) {
+          setIsPlayingReplay(false);
+          return 1;
+        }
+        return next;
+      });
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlayingReplay, selectedRoute]);
+
+  const animatedAvatarPosition = useMemo(() => {
+    if (selectedRoute.length === 0) return null;
+    if (!isPlayingReplay && replayProgress === 0) {
+      return selectedRoute[selectedRoute.length - 1];
+    }
+    return interpolateRoutePoint(selectedRoute, replayProgress);
+  }, [selectedRoute, isPlayingReplay, replayProgress]);
 
   const pins: MapPin[] = useMemo(() => {
     if (selectedRoute.length === 0) return [];
@@ -73,13 +147,30 @@ export default function HistoryView({
     if (selectedRoute.length > 1) {
       list.push({
         id: "route-end",
-        title: "Final",
+        title: "Meta / Fin",
         position: selectedRoute[selectedRoute.length - 1],
         kind: "finish",
       });
     }
     return list;
   }, [selectedRoute]);
+
+  const handleToggleReplay = () => {
+    if (selectedRoute.length < 2) return;
+    if (isPlayingReplay) {
+      setIsPlayingReplay(false);
+      return;
+    }
+    if (replayProgress >= 1) {
+      setReplayProgress(0);
+    }
+    setIsPlayingReplay(true);
+  };
+
+  const handleResetReplay = () => {
+    setIsPlayingReplay(false);
+    setReplayProgress(0);
+  };
 
   const confirmDelete = () => {
     if (!pendingDeleteItem) return;
@@ -166,8 +257,8 @@ export default function HistoryView({
           </div>
 
           <div className="lg:col-span-7">
-            <div className="ea-card p-4">
-              <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="ea-card space-y-3 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-extrabold text-[#194b3c]">
                     {selectedItem?.title || "Mapa del recorrido"}
@@ -177,15 +268,71 @@ export default function HistoryView({
                     Tiempo: {formatDuration(selectedItem?.durationSeconds ?? 0)}
                   </p>
                 </div>
+
+                {selectedRoute.length > 1 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleReplay}
+                      className="ea-button ea-button-primary !px-3 !py-1.5 text-xs"
+                    >
+                      {isPlayingReplay ? (
+                        <>
+                          <Pause size={14} /> Pausar recorrido
+                        </>
+                      ) : (
+                        <>
+                          <Play size={14} /> Ver avatar caminar
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetReplay}
+                      className="ea-button ea-button-soft !px-2.5 !py-1.5 text-xs"
+                      title="Reiniciar animación"
+                      aria-label="Reiniciar animación"
+                    >
+                      <RotateCcw size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
 
+              {selectedRoute.length > 1 && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] font-semibold text-[#60746a]">
+                    <span>
+                      {isPlayingReplay
+                        ? "Tu avatar está recorriendo la ruta..."
+                        : replayProgress > 0
+                        ? "Animación en pausa o finalizada"
+                        : "Listo para reproducir el recorrido"}
+                    </span>
+                    <span>{Math.round(replayProgress * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={Math.round(replayProgress * 100)}
+                    onChange={(e) => {
+                      setIsPlayingReplay(false);
+                      setReplayProgress(Number(e.target.value) / 100);
+                    }}
+                    className="h-2 w-full cursor-pointer accent-[#21866b]"
+                    aria-label="Progreso del recorrido del avatar"
+                  />
+                </div>
+              )}
+
               <MapCanvas
-                center={selectedRoute[0] ?? null}
+                center={animatedAvatarPosition ?? selectedRoute[0] ?? null}
                 pins={pins}
                 route={selectedRoute}
-                avatarPosition={selectedRoute[selectedRoute.length - 1] ?? selectedRoute[0] ?? null}
+                avatarPosition={animatedAvatarPosition}
                 avatarSrc={avatarSrc}
-                followUser={false}
+                followUser={isPlayingReplay}
                 showRadar={false}
                 demoLabel="Recorrido guardado"
               />
