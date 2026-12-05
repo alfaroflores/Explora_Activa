@@ -3,13 +3,65 @@ import { Camera, CheckCircle2, RotateCcw, X } from "lucide-react";
 
 type CameraMode = "squats" | "pushups" | "jumping_jacks" | "dance" | string;
 
-interface BodyBox {
-  x: number; // 0..1 normalizado
-  y: number; // 0..1 normalizado
-  w: number; // 0..1 normalizado
-  h: number; // 0..1 normalizado
-  bodyCoveragePct: number; // porcentaje estimado del cuerpo visible en el cuadro
-  validHalfBody: boolean;
+interface Landmark {
+  x: number;
+  y: number;
+  z?: number;
+  visibility?: number;
+}
+
+interface PoseLandmarkerLike {
+  detectForVideo: (
+    video: HTMLVideoElement,
+    timestampMs: number
+  ) => { landmarks?: Landmark[][] };
+  close?: () => void;
+}
+
+function angleDeg(a: Landmark, b: Landmark, c: Landmark): number {
+  const abx = a.x - b.x;
+  const aby = a.y - b.y;
+  const cbx = c.x - b.x;
+  const cby = c.y - b.y;
+  const dot = abx * cbx + aby * cby;
+  const magA = Math.hypot(abx, aby);
+  const magC = Math.hypot(cbx, cby);
+  if (magA === 0 || magC === 0) return 180;
+  const cosVal = Math.max(-1, Math.min(1, dot / (magA * magC)));
+  return (Math.acos(cosVal) * 180) / Math.PI;
+}
+
+function isVisible(pt?: Landmark): pt is Landmark {
+  return Boolean(pt && (pt.visibility === undefined || pt.visibility >= 0.45));
+}
+
+async function createPoseDetector(): Promise<PoseLandmarkerLike | null> {
+  try {
+    const visionMod: any = await import("@mediapipe/tasks-vision");
+    const { FilesetResolver, PoseLandmarker } = visionMod;
+    if (!FilesetResolver || !PoseLandmarker) return null;
+
+    const vision = await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+    );
+
+    const landmarker = await PoseLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath:
+          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+        delegate: "GPU",
+      },
+      runningMode: "VIDEO",
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+
+    return landmarker;
+  } catch {
+    return null;
+  }
 }
 
 export default function CameraCoach({
@@ -49,43 +101,39 @@ export default function CameraCoach({
 
   const [cameraActive, setCameraActive] = useState(false);
   const [startingCamera, setStartingCamera] = useState(false);
+  const [poseReady, setPoseReady] = useState(false);
   const [reps, setReps] = useState(0);
   const [phaseLabel, setPhaseLabel] = useState("Listo");
   const [hasMotion, setHasMotion] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(targetSeconds);
-  const [bodyBox, setBodyBox] = useState<BodyBox>({
-    x: 0.25,
-    y: 0.2,
-    w: 0.5,
-    h: 0.65,
-    bodyCoveragePct: 0,
-    validHalfBody: false,
-  });
   const [statusMsg, setStatusMsg] = useState(
-    "Asegúrate de que se vea más de la mitad de tu cuerpo dentro del cuadro de seguimiento (no solo la cabeza)."
+    exerciseKind === "jumping_jacks"
+      ? "Colócate de cuerpo entero frente a la cámara: abre brazos y piernas arriba y luego ciérralos."
+      : exerciseKind === "pushups"
+      ? "Colócate de lado o en diagonal mostrando hombros, codos y muñecas; baja y sube el cuerpo."
+      : "Colócate de cuerpo entero o perfil mostrando caderas, rodillas y tobillos; baja y sube."
   );
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const poseDetectorRef = useRef<PoseLandmarkerLike | null>(null);
+  const prevLandmarksRef = useRef<Landmark[] | null>(null);
   const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
-  const smoothBoxRef = useRef({ x: 0.25, y: 0.2, w: 0.5, h: 0.65 });
 
-  const stageRef = useRef<"rest" | "active">("rest");
+  const repStageRef = useRef<"rest" | "active">("rest");
   const stageStartTimeRef = useRef<number>(0);
-  const peakMetricRef = useRef<number>(0);
-  const valleyMetricRef = useRef<number>(999);
+  const stageSamplesRef = useRef<number>(0);
   const lastRepTimeRef = useRef<number>(0);
   const motionHoldUntilRef = useRef<number>(0);
 
   const completed = isTimedOnly ? secondsLeft <= 0 : reps >= goalReps;
 
-  const resetCycle = () => {
-    stageRef.current = "rest";
+  const resetCycleRefs = () => {
+    repStageRef.current = "rest";
     stageStartTimeRef.current = 0;
-    peakMetricRef.current = 0;
-    valleyMetricRef.current = 999;
+    stageSamplesRef.current = 0;
     lastRepTimeRef.current = 0;
+    prevLandmarksRef.current = null;
     prevFrameRef.current = null;
     setPhaseLabel("Listo");
   };
@@ -99,7 +147,7 @@ export default function CameraCoach({
     setCameraActive(false);
     setStartingCamera(false);
     setHasMotion(false);
-    resetCycle();
+    resetCycleRefs();
   };
 
   const startCamera = async () => {
@@ -110,30 +158,40 @@ export default function CameraCoach({
     }
 
     setStartingCamera(true);
-    setStatusMsg("Abriendo cámara…");
+    setStatusMsg("Abriendo cámara y cargando detector de postura…");
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: "user",
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-        audio: false,
-      });
+      const [stream, detector] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+          audio: false,
+        }),
+        poseDetectorRef.current
+          ? Promise.resolve(poseDetectorRef.current)
+          : createPoseDetector(),
+      ]);
 
       streamRef.current = stream;
+      poseDetectorRef.current = detector;
+      setPoseReady(Boolean(detector));
+
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
       }
 
-      resetCycle();
+      resetCycleRefs();
       setHasMotion(false);
       setCameraActive(true);
       setStartingCamera(false);
       setStatusMsg(
-        "Cámara activa: el cuadro sigue tu cuerpo. Haz el movimiento completo con más de la mitad del cuerpo visible."
+        detector
+          ? `Detector corporal activo para ${exerciseTitle}. Realiza el movimiento completo.`
+          : "Cámara activa en modo respaldo. Haz el movimiento completo del ejercicio."
       );
     } catch {
       setStartingCamera(false);
@@ -144,249 +202,296 @@ export default function CameraCoach({
   useEffect(() => {
     return () => {
       stopCamera();
+      poseDetectorRef.current?.close?.();
+      poseDetectorRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     if (!cameraActive || completed) return;
 
-    const sampleCanvas = document.createElement("canvas");
-    sampleCanvas.width = 64;
-    sampleCanvas.height = 48;
-    const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    const fallbackCanvas = document.createElement("canvas");
+    fallbackCanvas.width = 64;
+    fallbackCanvas.height = 48;
+    const fallbackCtx = fallbackCanvas.getContext("2d", { willReadFrequently: true });
 
-    const drawOverlay = (
-      box: { x: number; y: number; w: number; h: number },
-      activeColor: string,
-      validHalf: boolean
-    ) => {
-      const overlay = overlayCanvasRef.current;
-      if (!overlay) return;
-      const ctx = overlay.getContext("2d");
-      if (!ctx) return;
-
-      const cw = overlay.width;
-      const ch = overlay.height;
-      ctx.clearRect(0, 0, cw, ch);
-
-      // En video espejado (-scale-x-100), invertimos X para alinear con la vista del usuario
-      const rx = (1 - (box.x + box.w)) * cw;
-      const ry = box.y * ch;
-      const rw = box.w * cw;
-      const rh = box.h * ch;
-
-      ctx.save();
-      ctx.strokeStyle = activeColor;
-      ctx.lineWidth = 3;
-      ctx.setLineDash(validHalf ? [] : [7, 5]);
-      ctx.strokeRect(rx, ry, rw, rh);
-
-      // Línea indicadora de "mitad corporal" dentro del cuadro de seguimiento
-      const midY = ry + rh * 0.5;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(rx, midY);
-      ctx.lineTo(rx + rw, midY);
-      ctx.stroke();
-      ctx.restore();
+    const registerRep = (now: number) => {
+      repStageRef.current = "rest";
+      stageSamplesRef.current = 0;
+      lastRepTimeRef.current = now;
+      setPhaseLabel("Completado / Listo");
+      setReps((prev) => {
+        const next = prev + 1;
+        setStatusMsg(`¡Repetición ${next} de ${goalReps} válida!`);
+        return next;
+      });
     };
 
     const interval = window.setInterval(() => {
       const video = videoRef.current;
-      if (!video || !sampleCtx || video.readyState < 2) return;
+      if (!video || video.readyState < 2) return;
 
-      const w = sampleCanvas.width;
-      const h = sampleCanvas.height;
-      sampleCtx.drawImage(video, 0, 0, w, h);
-      const frame = sampleCtx.getImageData(0, 0, w, h).data;
+      const now = Date.now();
+      const detector = poseDetectorRef.current;
+
+      if (detector) {
+        let landmarks: Landmark[] | undefined;
+        try {
+          const res = detector.detectForVideo(video, performance.now());
+          landmarks = res.landmarks?.[0];
+        } catch {
+          landmarks = undefined;
+        }
+
+        if (landmarks && landmarks.length >= 29) {
+          const prev = prevLandmarksRef.current;
+          prevLandmarksRef.current = landmarks;
+
+          // Calcula movimiento real de articulaciones clave (excluyendo solo cabeza)
+          const keyIndices = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+          let jointDisp = 0;
+          let countJoints = 0;
+          if (prev) {
+            for (const idx of keyIndices) {
+              if (isVisible(landmarks[idx]) && isVisible(prev[idx])) {
+                jointDisp += Math.hypot(
+                  landmarks[idx].x - prev[idx].x,
+                  landmarks[idx].y - prev[idx].y
+                );
+                countJoints += 1;
+              }
+            }
+          }
+          const avgDisp = countJoints > 0 ? jointDisp / countJoints : 0;
+
+          if (avgDisp > 0.012) {
+            motionHoldUntilRef.current = now + 400;
+            setHasMotion(true);
+          } else if (now > motionHoldUntilRef.current) {
+            setHasMotion(false);
+          }
+
+          if (exerciseKind === "squats") {
+            const leftOk =
+              isVisible(landmarks[23]) &&
+              isVisible(landmarks[25]) &&
+              isVisible(landmarks[27]);
+            const rightOk =
+              isVisible(landmarks[24]) &&
+              isVisible(landmarks[26]) &&
+              isVisible(landmarks[28]);
+
+            if (leftOk || rightOk) {
+              const kneeAngle = leftOk
+                ? angleDeg(landmarks[23], landmarks[25], landmarks[27])
+                : angleDeg(landmarks[24], landmarks[26], landmarks[28]);
+
+              const hipY = leftOk ? landmarks[23].y : landmarks[24].y;
+              const kneeY = leftOk ? landmarks[25].y : landmarks[26].y;
+
+              // Sentadilla profunda: ángulo de rodilla <= 118° y cadera descendiendo hacia altura de rodilla
+              const inSquatDown = kneeAngle <= 118 && hipY >= kneeY - 0.14;
+              const backUp = kneeAngle >= 152;
+
+              if (repStageRef.current === "rest") {
+                if (inSquatDown) {
+                  stageSamplesRef.current += 1;
+                  if (stageSamplesRef.current >= 2) {
+                    repStageRef.current = "active";
+                    stageStartTimeRef.current = now;
+                    stageSamplesRef.current = 0;
+                    setPhaseLabel("Sentadilla abajo");
+                    setStatusMsg("Buena bajada en sentadilla · sube extendiendo piernas.");
+                  }
+                } else {
+                  stageSamplesRef.current = 0;
+                }
+              } else if (
+                backUp &&
+                now - stageStartTimeRef.current >= 450 &&
+                now - lastRepTimeRef.current >= 800
+              ) {
+                stageSamplesRef.current += 1;
+                if (stageSamplesRef.current >= 2) {
+                  registerRep(now);
+                }
+              } else {
+                stageSamplesRef.current = 0;
+              }
+            }
+          } else if (exerciseKind === "pushups") {
+            const leftArmOk =
+              isVisible(landmarks[11]) &&
+              isVisible(landmarks[13]) &&
+              isVisible(landmarks[15]);
+            const rightArmOk =
+              isVisible(landmarks[12]) &&
+              isVisible(landmarks[14]) &&
+              isVisible(landmarks[16]);
+
+            if (leftArmOk || rightArmOk) {
+              const elbowAngle = leftArmOk
+                ? angleDeg(landmarks[11], landmarks[13], landmarks[15])
+                : angleDeg(landmarks[12], landmarks[14], landmarks[16]);
+
+              const shoulder = leftArmOk ? landmarks[11] : landmarks[12];
+              const hip = leftArmOk ? landmarks[23] : landmarks[24];
+              const torsoHorizontal =
+                isVisible(shoulder) && isVisible(hip)
+                  ? Math.abs(shoulder.y - hip.y) < 0.36
+                  : true;
+
+              // Flexión: flexión clara del codo (<= 112°) en postura de plancha/inclinada
+              const inPushupDown = elbowAngle <= 112 && torsoHorizontal;
+              const pushedUp = elbowAngle >= 148;
+
+              if (repStageRef.current === "rest") {
+                if (inPushupDown) {
+                  stageSamplesRef.current += 1;
+                  if (stageSamplesRef.current >= 2) {
+                    repStageRef.current = "active";
+                    stageStartTimeRef.current = now;
+                    stageSamplesRef.current = 0;
+                    setPhaseLabel("Flexión abajo");
+                    setStatusMsg("Codos flexionados · empuja hacia arriba para contar.");
+                  }
+                } else {
+                  stageSamplesRef.current = 0;
+                }
+              } else if (
+                pushedUp &&
+                now - stageStartTimeRef.current >= 400 &&
+                now - lastRepTimeRef.current >= 800
+              ) {
+                stageSamplesRef.current += 1;
+                if (stageSamplesRef.current >= 2) {
+                  registerRep(now);
+                }
+              } else {
+                stageSamplesRef.current = 0;
+              }
+            }
+          } else if (exerciseKind === "jumping_jacks") {
+            const wristsOk = isVisible(landmarks[15]) && isVisible(landmarks[16]);
+            const shouldersOk = isVisible(landmarks[11]) && isVisible(landmarks[12]);
+            const anklesOk = isVisible(landmarks[27]) && isVisible(landmarks[28]);
+
+            if (wristsOk && shouldersOk && anklesOk) {
+              const avgShoulderY = (landmarks[11].y + landmarks[12].y) / 2;
+              const handsAboveShoulders =
+                landmarks[15].y < avgShoulderY - 0.04 &&
+                landmarks[16].y < avgShoulderY - 0.04;
+
+              const shoulderWidth = Math.max(
+                0.05,
+                Math.abs(landmarks[11].x - landmarks[12].x)
+              );
+              const ankleSpread = Math.abs(landmarks[27].x - landmarks[28].x);
+
+              const legsOpen = ankleSpread >= shoulderWidth * 1.45;
+              const legsClosed = ankleSpread <= shoulderWidth * 1.05;
+              const handsLowered =
+                landmarks[15].y > avgShoulderY + 0.03 &&
+                landmarks[16].y > avgShoulderY + 0.03;
+
+              const inStarOpen = handsAboveShoulders && legsOpen;
+              const backToClosed = legsClosed && handsLowered;
+
+              if (repStageRef.current === "rest") {
+                if (inStarOpen) {
+                  stageSamplesRef.current += 1;
+                  if (stageSamplesRef.current >= 2) {
+                    repStageRef.current = "active";
+                    stageStartTimeRef.current = now;
+                    stageSamplesRef.current = 0;
+                    setPhaseLabel("Estrella abierta");
+                    setStatusMsg("¡Abierto! Ahora junta pies y baja brazos para cerrar.");
+                  }
+                } else {
+                  stageSamplesRef.current = 0;
+                }
+              } else if (
+                backToClosed &&
+                now - stageStartTimeRef.current >= 350 &&
+                now - lastRepTimeRef.current >= 700
+              ) {
+                stageSamplesRef.current += 1;
+                if (stageSamplesRef.current >= 2) {
+                  registerRep(now);
+                }
+              } else {
+                stageSamplesRef.current = 0;
+              }
+            }
+          }
+          return;
+        }
+      }
+
+      // Modo respaldo si el modelo de postura no está disponible
+      if (!fallbackCtx) return;
+      fallbackCtx.drawImage(video, 0, 0, fallbackCanvas.width, fallbackCanvas.height);
+      const frame = fallbackCtx.getImageData(
+        0,
+        0,
+        fallbackCanvas.width,
+        fallbackCanvas.height
+      ).data;
       const prev = prevFrameRef.current;
-
       if (!prev) {
         prevFrameRef.current = new Uint8ClampedArray(frame);
         return;
       }
 
-      const now = Date.now();
-      let minX = w;
-      let maxX = -1;
-      let minY = h;
-      let maxY = -1;
-      let activePixels = 0;
-      let weightedMotionSum = 0;
-      let totalWeight = 0;
-
-      for (let y = 0; y < h; y++) {
-        const yRatio = y / h;
-        // Se reduce el peso de la zona superior extrema (cabeza sola)
-        const zoneWeight = yRatio < 0.22 ? 0.35 : 1.2;
-
-        for (let x = 0; x < w; x++) {
-          const idx = (y * w + x) * 4;
-          const delta =
-            (Math.abs(frame[idx] - prev[idx]) +
-              Math.abs(frame[idx + 1] - prev[idx + 1]) +
-              Math.abs(frame[idx + 2] - prev[idx + 2])) /
+      let diffSum = 0;
+      let count = 0;
+      for (let y = Math.floor(fallbackCanvas.height * 0.3); y < fallbackCanvas.height; y++) {
+        for (let x = 0; x < fallbackCanvas.width; x++) {
+          const i = (y * fallbackCanvas.width + x) * 4;
+          diffSum +=
+            (Math.abs(frame[i] - prev[i]) +
+              Math.abs(frame[i + 1] - prev[i + 1]) +
+              Math.abs(frame[i + 2] - prev[i + 2])) /
             3;
-
-          weightedMotionSum += delta * zoneWeight;
-          totalWeight += zoneWeight;
-
-          if (delta > 14) {
-            activePixels += 1;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
+          count += 1;
         }
       }
-
       prevFrameRef.current = new Uint8ClampedArray(frame);
+      const score = count > 0 ? diffSum / count : 0;
 
-      const motionAvg = totalWeight > 0 ? weightedMotionSum / totalWeight : 0;
-      const isMovingNow = motionAvg >= 6.2 && activePixels >= 28;
-
-      if (isMovingNow) {
+      if (score > 8) {
         motionHoldUntilRef.current = now + 400;
         setHasMotion(true);
       } else if (now > motionHoldUntilRef.current) {
         setHasMotion(false);
       }
 
-      // Actualiza el cuadro que sigue al cuerpo si hay región activa suficiente
-      let targetBox = smoothBoxRef.current;
-      if (activePixels >= 24 && maxX > minX && maxY > minY) {
-        const rawX = Math.max(0, minX / w - 0.04);
-        const rawY = Math.max(0, minY / h - 0.04);
-        const rawW = Math.min(1 - rawX, (maxX - minX + 1) / w + 0.08);
-        const rawH = Math.min(1 - rawY, (maxY - minY + 1) / h + 0.08);
-
-        targetBox = {
-          x: targetBox.x * 0.72 + rawX * 0.28,
-          y: targetBox.y * 0.72 + rawY * 0.28,
-          w: targetBox.w * 0.72 + rawW * 0.28,
-          h: targetBox.h * 0.72 + rawH * 0.28,
-        };
-        smoothBoxRef.current = targetBox;
-      }
-
-      // Estimación de cobertura corporal: requiere altura >= 0.42 y ancho >= 0.22 (más de media silueta/rango)
-      const heightRatio = targetBox.h;
-      const widthRatio = targetBox.w;
-      const coveragePct = Math.min(
-        100,
-        Math.round(((heightRatio * 0.65 + widthRatio * 0.35) / 0.62) * 100)
-      );
-      const validHalfBody =
-        activePixels >= 45 && heightRatio >= 0.42 && widthRatio >= 0.22;
-
-      setBodyBox({
-        ...targetBox,
-        bodyCoveragePct: coveragePct,
-        validHalfBody,
-      });
-
-      const strokeColor =
-        cameraActive && (isMovingNow || now <= motionHoldUntilRef.current)
-          ? "#10b981"
-          : "#f43f5e";
-      drawOverlay(targetBox, strokeColor, validHalfBody);
-
-      if (isTimedOnly) return;
-
-      // Bloquea conteo de repeticiones si no hay más de la mitad del cuerpo en el cuadro
-      if (!validHalfBody) {
-        if (isMovingNow) {
-          setStatusMsg(
-            "Se ve poca parte del cuerpo: aléjate un poco o encuadra más de la mitad de tu cuerpo."
-          );
-        }
-        return;
-      }
-
-      // Métrica específica por tipo de ejercicio usando la posición/amplitud del cuadro corporal
-      // Sentadilla y flexión: descenso del centro vertical (y + h * 0.5) y recuperación
-      // Salto estrella: expansión del ancho/alto del cuadro y cierre posterior
-      const centerY = targetBox.y + targetBox.h * 0.5;
-      const starSpan = targetBox.w + targetBox.h;
-
-      if (exerciseKind === "jumping_jacks") {
-        if (stageRef.current === "rest") {
-          peakMetricRef.current = Math.max(peakMetricRef.current, starSpan);
-          if (starSpan >= 1.16) {
-            stageRef.current = "active";
+      if (repStageRef.current === "rest") {
+        if (score >= 15) {
+          stageSamplesRef.current += 1;
+          if (stageSamplesRef.current >= 3) {
+            repStageRef.current = "active";
             stageStartTimeRef.current = now;
-            valleyMetricRef.current = starSpan;
-            setPhaseLabel("Estrella abierta");
-            setStatusMsg("¡Abierto! Ahora junta y baja para cerrar el salto estrella.");
+            stageSamplesRef.current = 0;
+            setPhaseLabel("En ejecución");
           }
         } else {
-          valleyMetricRef.current = Math.min(valleyMetricRef.current, starSpan);
-          const amplitude = peakMetricRef.current - valleyMetricRef.current;
-          if (
-            starSpan <= 1.03 &&
-            amplitude >= 0.14 &&
-            now - stageStartTimeRef.current >= 350 &&
-            now - lastRepTimeRef.current >= 750
-          ) {
-            stageRef.current = "rest";
-            peakMetricRef.current = starSpan;
-            lastRepTimeRef.current = now;
-            setPhaseLabel("Cerrado / Listo");
-            setReps((prev) => {
-              const next = prev + 1;
-              setStatusMsg(`¡Salto estrella ${next} de ${goalReps} registrado!`);
-              return next;
-            });
-          }
+          stageSamplesRef.current = 0;
         }
-      } else {
-        // Sentadillas o Flexiones: requiere descenso vertical claro y subida real
-        const minDrop = exerciseKind === "pushups" ? 0.08 : 0.095;
-        if (stageRef.current === "rest") {
-          valleyMetricRef.current = Math.min(valleyMetricRef.current, centerY);
-          if (centerY >= 0.54 && motionAvg >= 9.5) {
-            stageRef.current = "active";
-            stageStartTimeRef.current = now;
-            peakMetricRef.current = centerY;
-            setPhaseLabel(exerciseKind === "pushups" ? "Flexión abajo" : "Sentadilla abajo");
-            setStatusMsg(
-              exerciseKind === "pushups"
-                ? "Bajada detectada · empuja arriba para completar la flexión."
-                : "Bajada detectada · sube extendiendo para completar la sentadilla."
-            );
-          }
-        } else {
-          peakMetricRef.current = Math.max(peakMetricRef.current, centerY);
-          const verticalTravel = peakMetricRef.current - centerY;
-          if (
-            verticalTravel >= minDrop &&
-            centerY <= 0.48 &&
-            now - stageStartTimeRef.current >= 450 &&
-            now - lastRepTimeRef.current >= 850
-          ) {
-            stageRef.current = "rest";
-            valleyMetricRef.current = centerY;
-            lastRepTimeRef.current = now;
-            setPhaseLabel("Arriba / Listo");
-            setReps((prev) => {
-              const next = prev + 1;
-              setStatusMsg(
-                exerciseKind === "pushups"
-                  ? `¡Flexión ${next} de ${goalReps} registrada!`
-                  : `¡Sentadilla ${next} de ${goalReps} registrada!`
-              );
-              return next;
-            });
-          }
+      } else if (
+        score <= 5.5 &&
+        now - stageStartTimeRef.current >= 550 &&
+        now - lastRepTimeRef.current >= 1000
+      ) {
+        stageSamplesRef.current += 1;
+        if (stageSamplesRef.current >= 3) {
+          registerRep(now);
         }
       }
     }, 120);
 
     return () => window.clearInterval(interval);
-  }, [cameraActive, completed, exerciseKind, goalReps, isTimedOnly]);
+  }, [cameraActive, completed, exerciseKind, goalReps]);
 
   useEffect(() => {
     if (!cameraActive || !isTimedOnly || completed) return;
@@ -400,7 +505,7 @@ export default function CameraCoach({
   const resetChallenge = () => {
     setReps(0);
     setSecondsLeft(targetSeconds);
-    resetCycle();
+    resetCycleRefs();
     setStatusMsg("Contador reiniciado. ¡Vamos de nuevo!");
   };
 
@@ -410,7 +515,9 @@ export default function CameraCoach({
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <span className="ea-kicker">Coach corporal con cámara</span>
+          <span className="ea-kicker">
+            Coach de movimiento · {poseReady ? "Postura IA" : "Cámara"}
+          </span>
           <h2 className="font-display mt-1 text-2xl font-black text-[#194b3c]">
             {exerciseTitle}
           </h2>
@@ -444,31 +551,16 @@ export default function CameraCoach({
           className="h-60 w-full -scale-x-100 object-cover sm:h-72"
         />
 
-        <canvas
-          ref={overlayCanvasRef}
-          width={640}
-          height={480}
-          className="pointer-events-none absolute inset-0 h-full w-full"
-        />
-
         <div className="absolute left-3 top-3 flex flex-wrap items-center gap-2">
           <span
             className={`rounded-full px-3 py-1 text-xs font-extrabold text-white shadow ${
               frameIsGreen ? "bg-emerald-600" : "bg-rose-600"
             }`}
           >
-            {frameIsGreen ? "En movimiento" : "Sin movimiento"}
+            {frameIsGreen ? "En movimiento / Ejecutando" : "Sin movimiento"}
           </span>
-          <span className="rounded-full bg-black/70 px-3 py-1 text-xs font-bold text-white">
+          <span className="rounded-full bg-black/65 px-3 py-1 text-xs font-bold text-white">
             {phaseLabel}
-          </span>
-          <span
-            className={`rounded-full px-2.5 py-1 text-xs font-bold text-white ${
-              bodyBox.validHalfBody ? "bg-sky-600/90" : "bg-amber-600/90"
-            }`}
-          >
-            Cuerpo: {bodyBox.bodyCoveragePct}%{" "}
-            {bodyBox.validHalfBody ? "(>50% OK)" : "(encuadra más)"}
           </span>
         </div>
 
