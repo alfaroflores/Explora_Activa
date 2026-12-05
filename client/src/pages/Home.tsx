@@ -89,6 +89,13 @@ const navItems = [
 
 const AUTH_STORAGE_KEY = "explora_activa_local_auth_v2";
 
+function isSameLocalDay(dateValue: unknown, todayKey: string): boolean {
+  if (!dateValue) return true;
+  const parsed = new Date(dateValue as string | number | Date);
+  if (Number.isNaN(parsed.getTime())) return true;
+  return getLocalDayKey(parsed) === todayKey;
+}
+
 function applyFavicon(iconUrl: string) {
   if (!iconUrl) return;
   const rels = ["icon", "shortcut icon", "apple-touch-icon"];
@@ -726,7 +733,7 @@ function Dashboard({
           .filter(
             (activity) =>
               activity.activityType === "mission" &&
-              getLocalDayKey(new Date(activity.createdAt)) === todayKey
+              isSameLocalDay(activity.createdAt, todayKey)
           )
           .map((activity) => activity.title)
       ),
@@ -840,8 +847,11 @@ function Dashboard({
           } as ExploraProfile,
         };
       });
-      if (earnedBadges.length) setCelebrationBadges(earnedBadges);
-      else toast.success("Actividad guardada · +50 puntos.");
+      if (earnedBadges.length) {
+        setCelebrationBadges(earnedBadges);
+      } else {
+        toast.success(`"${payload.title}" completada y guardada · +50 puntos.`);
+      }
       return;
     }
 
@@ -860,7 +870,7 @@ function Dashboard({
       setCelebrationBadges(allBadges);
     } else {
       toast.success(
-        `Actividad guardada · +${result.points} puntos · racha ${result.streakDays} día(s).`
+        `"${payload.title}" completada · +${result.points} puntos · racha ${result.streakDays} día(s).`
       );
     }
   };
