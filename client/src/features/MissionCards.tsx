@@ -1,68 +1,90 @@
-import { Clock3, Footprints, Music2, Sparkles, Target } from "lucide-react";
+import { CheckCircle2, Dumbbell, Music, Play, Sparkles } from "lucide-react";
 import type { Mission } from "./missions";
 
 export default function MissionCards({
   missions,
-  completedTitles,
+  completedTitles = new Set<string>(),
   onStart,
 }: {
   missions: Mission[];
-  completedTitles: Set<string>;
+  completedTitles?: Set<string>;
   onStart: (mission: Mission) => void;
 }) {
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {missions.map((mission) => {
-        const completed = completedTitles.has(mission.title);
-        const Icon = mission.music
-          ? Music2
-          : mission.camera === "balance" || mission.category === "Coordinación"
-          ? Target
-          : Footprints;
+        const isCompletedToday = completedTitles.has(mission.title);
 
         return (
-          <article className="ea-card ea-mission" key={mission.id}>
-            <span className="ea-mission-icon">
-              <Icon size={21} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display font-extrabold text-[#194b3c]">{mission.title}</h3>
+          <article
+            key={mission.id}
+            className={`ea-card flex flex-col justify-between gap-4 p-5 transition ${
+              isCompletedToday ? "border-emerald-400 bg-[#f6fbf7]" : ""
+            }`}
+          >
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="ea-tag">
+                  {mission.music ? (
+                    <>
+                      <Music size={13} /> Música
+                    </>
+                  ) : (
+                    <>
+                      <Dumbbell size={13} /> Cámara
+                    </>
+                  )}
+                </span>
+
+                {isCompletedToday && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800">
+                    <CheckCircle2 size={13} /> Completada hoy
+                  </span>
+                )}
               </div>
-              <p className="mt-1 text-xs font-bold text-[#829087]">
-                {mission.category} · Nivel {mission.level.toLowerCase()}
+
+              <h2 className="font-display text-xl font-black text-[#194b3c]">
+                {mission.title}
+              </h2>
+
+              <p className="text-sm leading-6 text-[#60746a]">
+                {mission.description}
               </p>
-              <p className="mt-2 text-sm leading-5 text-[#66786e]">{mission.description}</p>
-              {mission.camera && (
-                <p className="mt-2 text-xs font-extrabold text-[#21866b]">
-                  Meta: {mission.targetSeconds ? `${mission.targetSeconds} segundos` : `${mission.targetCount} repeticiones`}
-                </p>
-              )}
-              {mission.music && (
-                <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#eaf3e3] px-2.5 py-1 text-[.7rem] font-extrabold text-[#194b3c]">
-                  <Music2 size={12} /> Pista bailable aleatoria al iniciar
-                </span>
-              )}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                <span className="flex items-center gap-2 text-xs font-bold text-[#809087]">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock3 size={13} />
-                    {mission.duration}
+
+              <div className="flex flex-wrap gap-2 pt-1 text-xs font-bold text-[#53685b]">
+                {mission.targetCount ? (
+                  <span className="rounded-lg bg-[#f0f5e9] px-2.5 py-1">
+                    Meta: {mission.targetCount} repeticiones
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Sparkles size={13} />
-                    {mission.points} puntos
+                ) : null}
+                {mission.targetSeconds ? (
+                  <span className="rounded-lg bg-[#f0f5e9] px-2.5 py-1">
+                    Tiempo: {mission.targetSeconds} s
                   </span>
+                ) : null}
+                <span className="rounded-lg bg-[#f0f5e9] px-2.5 py-1 text-[#21866b]">
+                  +50 pts
                 </span>
-                <button
-                  type="button"
-                  className={`ea-button ${completed ? "ea-button-soft" : "ea-button-primary"} px-3 py-2 text-xs`}
-                  onClick={() => onStart(mission)}
-                >
-                  {completed ? "Repetir reto" : "Iniciar reto"}
-                </button>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => onStart(mission)}
+              className={`ea-button w-full ${
+                isCompletedToday ? "ea-button-soft" : "ea-button-primary"
+              }`}
+            >
+              {isCompletedToday ? (
+                <>
+                  <Sparkles size={16} /> Completada hoy · Repetir
+                </>
+              ) : (
+                <>
+                  <Play size={16} /> Iniciar reto
+                </>
+              )}
+            </button>
           </article>
         );
       })}
