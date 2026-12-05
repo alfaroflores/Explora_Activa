@@ -58,6 +58,7 @@ interface StoredAccount {
   email: string;
   profile: ExploraProfile;
   activities: any[];
+  completedMissionsByDay?: Record<string, string[]>;
   eventComments?: Record<string, EventComment[]>;
 }
 
@@ -164,6 +165,7 @@ function buildNewAccount(
     email: cleanEmail,
     profile,
     activities: [],
+    completedMissionsByDay: {},
     eventComments: {},
   };
 }
@@ -686,6 +688,7 @@ function BadgeCelebration({
 function Dashboard({
   profile,
   activities: initialActivities,
+  completedMissionsByDay: initialCompletedByDay = {},
   eventComments = {},
   logout,
   initialTab = "explorar",
@@ -694,6 +697,7 @@ function Dashboard({
 }: {
   profile: ExploraProfile;
   activities?: any[];
+  completedMissionsByDay?: Record<string, string[]>;
   eventComments?: Record<string, EventComment[]>;
   logout: () => Promise<void>;
   initialTab?: Tab;
@@ -713,6 +717,9 @@ function Dashboard({
   const [missionStart, setMissionStart] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [celebrationBadges, setCelebrationBadges] = useState<string[]>([]);
+  const [localCompletedByDay, setLocalCompletedByDay] = useState<
+    Record<string, string[]>
+  >(() => initialCompletedByDay);
   const watchIdRef = useRef<number | null>(null);
   const tracker = useRouteTracker();
   const utils = trpc.useUtils();
@@ -726,19 +733,23 @@ function Dashboard({
     ? initialActivities ?? []
     : activitiesQuery.data ?? [];
   const todayKey = getLocalDayKey();
-  const completedTitles = useMemo(
-    () =>
-      new Set(
-        activities
-          .filter(
-            (activity) =>
-              activity.activityType === "mission" &&
-              isSameLocalDay(activity.createdAt, todayKey)
-          )
-          .map((activity) => activity.title)
-      ),
-    [activities, todayKey]
-  );
+
+  const completedTitles = useMemo(() => {
+    const set = new Set<string>([
+      ...(initialCompletedByDay[todayKey] ?? []),
+      ...(localCompletedByDay[todayKey] ?? []),
+    ]);
+    for (const activity of activities) {
+      if (
+        activity.activityType === "mission" &&
+        isSameLocalDay(activity.createdAt, todayKey) &&
+        activity.title
+      ) {
+        set.add(activity.title);
+      }
+    }
+    return set;
+  }, [activities, todayKey, initialCompletedByDay, localCompletedByDay]);
 
   const avatarSrc = resolveAvatarSrc(profile.avatarKey);
   const hasActiveModal = Boolean(
@@ -798,6 +809,18 @@ function Dashboard({
   }) => {
     const isWalkOrRun =
       payload.activityType === "walking" || payload.activityType === "running";
+    const dayKey = getLocalDayKey(new Date());
+
+    if (payload.activityType === "mission" && payload.title) {
+      setLocalCompletedByDay((prev) => {
+        const currentDay = prev[dayKey] ?? [];
+        if (currentDay.includes(payload.title)) return prev;
+        return {
+          ...prev,
+          [dayKey]: [...currentDay, payload.title],
+        };
+      });
+    }
 
     if (demoMode) {
       const earnedBadges: string[] = [];
@@ -832,17 +855,29 @@ function Dashboard({
         );
         const nextPoints = prevPoints + 50;
         const nextTotalActivities = acc.activities.length + 1;
+        const prevDayTitles = acc.completedMissionsByDay?.[dayKey] ?? [];
+        const nextDayTitles =
+          payload.activityType === "mission" &&
+          payload.title &&
+          !prevDayTitles.includes(payload.title)
+            ? [...prevDayTitles, payload.title]
+            : prevDayTitles;
+
         return {
           ...acc,
           activities: isWalkOrRun
             ? [nextActivity, ...acc.activities]
             : acc.activities,
+          completedMissionsByDay: {
+            ...(acc.completedMissionsByDay ?? {}),
+            [dayKey]: nextDayTitles,
+          },
           profile: {
             ...acc.profile,
             points: nextPoints,
             totalPoints: nextPoints,
             totalActivities: nextTotalActivities,
-            lastActivityDate: getLocalDayKey(new Date()),
+            lastActivityDate: dayKey,
             badges: mergedBadges,
           } as ExploraProfile,
         };
@@ -1456,6 +1491,7 @@ export default function Home() {
       <Dashboard
         profile={activeAccount.profile}
         activities={activeAccount.activities}
+        completedMissionsByDay={activeAccount.completedMissionsByDay ?? {}}
         eventComments={activeAccount.eventComments ?? {}}
         logout={handleLogout}
         demoMode
