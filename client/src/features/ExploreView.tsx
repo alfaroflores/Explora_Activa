@@ -219,9 +219,6 @@ export default function ExploreView({
             Explora en Trujillo
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#75847b]">
-            Los puntos aparecen fijos durante el día y cambian automáticamente
-            cada día en distintos lugares de Trujillo y con 3 puntos por
-            edificio en la UCV. Solo tu avatar se mueve al caminar.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
